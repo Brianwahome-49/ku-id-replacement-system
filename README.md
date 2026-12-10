@@ -1,6 +1,10 @@
 # Kenyatta University Student ID Replacement System
 
+It's an application form to ease the struggle of replacing ID around campus which is more automated than the one that is available cause it's more of manual like.
+
 A Flask web app that lets students apply online for a replacement student ID.
+
+> **Student project demo.** This is not an official Kenyatta University system.
 
 ## Features (v1)
 - Students register and log in with their registration number (e.g. `E35/1234/2022`).
