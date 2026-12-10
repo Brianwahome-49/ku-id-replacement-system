@@ -8,6 +8,8 @@ A Flask web app that lets students apply online for a replacement student ID.
 
 ## Features (v1)
 - Students register and log in with their registration number (e.g. `E35/1234/2022`).
+- Registration checks: the admission year in the reg no must be this year or at most `MAX_YEARS_SINCE_ADMISSION` (default 10) years earlier; the phone must be a Kenyan mobile number (07XXXXXXXX, 010/011XXXXXXX, or +254...); full name needs at least two names; one account per email.
+- **Email verification:** after registering, students enter a 6-digit code emailed to them (valid 15 minutes, 5 tries, new code at most once a minute) before they can log in. They can fix a mistyped email on the same page. While email sending isn't set up, the code is shown on the page instead.
 - Apply for a replacement: reason (lost / stolen / damaged), description and passport photo.
 - Each application gets a reference number like `KU-IDR-20261208-A1B2C3`.
 - Dashboard listing the student's applications, status and any message from staff.

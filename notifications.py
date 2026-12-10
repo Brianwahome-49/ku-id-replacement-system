@@ -68,6 +68,13 @@ MESSAGES = {
 }
 
 
+def mail_configured():
+    """True when emails will really be sent (not just saved to the outbox)."""
+    if not os.environ.get("MAIL_SERVER", "").strip():
+        return False
+    return not os.environ.get("MAIL_USERNAME") or bool(os.environ.get("MAIL_PASSWORD"))
+
+
 def build_message(to, subject, body):
     msg = EmailMessage()
     msg["From"] = os.environ.get("MAIL_FROM") or os.environ.get("MAIL_USERNAME") or "noreply@localhost"
@@ -80,7 +87,7 @@ def build_message(to, subject, body):
 def deliver(database, outbox_dir, notification_id, msg):
     """Send one email (or save it to the outbox) and record the result."""
     server = os.environ.get("MAIL_SERVER", "").strip()
-    if server and os.environ.get("MAIL_USERNAME") and not os.environ.get("MAIL_PASSWORD"):
+    if server and not mail_configured():
         log.warning("MAIL_PASSWORD is empty in .env; saving email %s to the outbox instead", notification_id)
         server = ""
     try:

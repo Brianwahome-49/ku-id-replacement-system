@@ -5,16 +5,19 @@
   <h1>Create an account</h1>
   <form method="post">
     <label>Registration number
-      <input name="reg_no" placeholder="E35/1234/2022" value="{{ request.form.reg_no }}" required>
+      <span class="hint">The last part is your admission year ({{ min_year }}–{{ this_year }}).</span>
+      <input name="reg_no" placeholder="E35/1234/{{ this_year - 2 }}" value="{{ request.form.reg_no }}" required>
     </label>
     <label>Full name
-      <input name="full_name" value="{{ request.form.full_name }}" required>
+      <input name="full_name" placeholder="Jane Wanjiru Kamau" value="{{ request.form.full_name }}" required>
     </label>
     <label>Email
+      <span class="hint">We'll send a code to this address to verify it.</span>
       <input type="email" name="email" value="{{ request.form.email }}" required>
     </label>
     <label>Phone number
-      <input name="phone" placeholder="0712345678" value="{{ request.form.phone }}" required>
+      <span class="hint">Kenyan mobile number: 07XXXXXXXX or 01XXXXXXXX.</span>
+      <input name="phone" type="tel" placeholder="0712345678" value="{{ request.form.phone }}" required>
     </label>
     <label>Password
       <input type="password" name="password" minlength="6" required>

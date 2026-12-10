@@ -42,6 +42,14 @@ button:hover, .button:hover { background: #143d7a; }
 .flash { padding: .7rem 1rem; border-radius: 6px; margin-bottom: 1rem; }
 .flash.success { background: #e2f4e6; color: #1b5e2a; }
 .flash.error { background: #fbe4e4; color: #8a1f1f; }
+.flash.info { background: #e6eefa; color: #143d7a; }
+.code-input { font-size: 1.6rem; letter-spacing: .4em; text-align: center; font-family: Consolas, monospace; }
+.inline-form { margin: 1rem 0 0; }
+.link-button { background: none; color: #1a4f9c; padding: 0; text-decoration: underline; font-weight: 600; }
+.link-button:hover { background: none; color: #143d7a; }
+.secondary-button { background: #e6eefa; color: #1a4f9c; }
+.secondary-button:hover { background: #d5e2f6; }
+.hint { display: block; font-weight: 400; font-size: .85rem; color: #5a6578; margin-top: .2rem; }
 table { width: 100%; border-collapse: collapse; margin: .5rem 0 1rem; }
 th, td { text-align: left; padding: .55rem .5rem; border-bottom: 1px solid #e3e8f0; font-size: .93rem; }
 th { color: #5a6578; font-weight: 600; }

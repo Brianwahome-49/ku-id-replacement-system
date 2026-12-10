@@ -1,6 +1,7 @@
 """Kenyatta University Student ID Replacement System (Flask)."""
 
 import hashlib
+import hmac
 import os
 import re
 import secrets
@@ -46,7 +47,17 @@ COLLECTION_POINT = os.environ.get("ID_COLLECTION_POINT", "the Student ID office"
 PHOTO_EXTENSIONS = {"jpg", "jpeg", "png"}
 REASONS = {"lost": "Lost", "stolen": "Stolen", "damaged": "Damaged"}
 # KU registration numbers look like E35/1234/2022 or J17S/12345/2021
-REG_NO_PATTERN = re.compile(r"^[A-Z][A-Z0-9]{1,4}/\d{3,6}/\d{4}$")
+REG_NO_PATTERN = re.compile(r"^[A-Z][A-Z0-9]{1,4}/\d{3,6}/(\d{4})$")
+# The admission year (last part of the reg no) must be this year or at most this many years earlier.
+MAX_YEARS_SINCE_ADMISSION = int(os.environ.get("MAX_YEARS_SINCE_ADMISSION", "10"))
+# Kenyan mobile numbers: 07XXXXXXXX, 010XXXXXXX or 011XXXXXXX (also accepted as +254... / 254...).
+PHONE_PATTERN = re.compile(r"^0(?:7\d{8}|1[01]\d{7})$")
+EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$")
+
+# Email verification codes sent after registering.
+VERIFY_CODE_LIFETIME = timedelta(minutes=15)
+VERIFY_MAX_ATTEMPTS = 5
+VERIFY_RESEND_COOLDOWN = timedelta(seconds=60)
 
 # Workflow: which statuses an application can move to from each status.
 STATUSES = ["Submitted", "Approved", "Rejected", "Printed", "Collected"]
@@ -73,6 +84,7 @@ app.config.update(
     SECRET_KEY=os.environ.get("SECRET_KEY", "dev-change-me"),
     MAX_CONTENT_LENGTH=5 * 1024 * 1024,  # 5 MB per request
     MAIL_ASYNC=True,  # send emails in the background so pages stay fast
+    EMAIL_VERIFICATION=True,  # students must confirm their email with a code before logging in
 )
 # Behind a hosting proxy (PythonAnywhere, Render), use its https address in email links.
 app.wsgi_app = ProxyFix(app.wsgi_app, x_proto=1, x_host=1)
@@ -148,6 +160,15 @@ CREATE TABLE IF NOT EXISTS password_resets (
     expires_at  TEXT NOT NULL,
     used_at     TEXT
 );
+CREATE TABLE IF NOT EXISTS email_verifications (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    student_id  INTEGER NOT NULL REFERENCES students(id),
+    code_hash   TEXT NOT NULL,
+    attempts    INTEGER NOT NULL DEFAULT 0,
+    created_at  TEXT NOT NULL,
+    expires_at  TEXT NOT NULL,
+    used_at     TEXT
+);
 """
 
 RESET_LINK_LIFETIME = timedelta(hours=1)
@@ -181,6 +202,8 @@ def init_db():
         for col in ("admin_note", "updated_at"):
             if col not in cols:
                 db.execute(f"ALTER TABLE applications ADD COLUMN {col} TEXT")
+        if "email_verified_at" not in {r[1] for r in db.execute("PRAGMA table_info(students)")}:
+            db.execute("ALTER TABLE students ADD COLUMN email_verified_at TEXT")
 
 
 # ---------------------------------------------------------------- helpers
@@ -232,10 +255,94 @@ def now():
     return datetime.now().strftime("%Y-%m-%d %H:%M")
 
 
+def normalize_phone(phone):
+    """Turn '+254 712 345 678', '254712345678' or '0712-345-678' into '0712345678'."""
+    phone = re.sub(r"[\s\-()]", "", phone or "")
+    if phone.startswith("+254"):
+        phone = "0" + phone[4:]
+    elif phone.startswith("254") and len(phone) == 12:
+        phone = "0" + phone[3:]
+    return phone
+
+
+def valid_phone(phone):
+    return bool(PHONE_PATTERN.match(phone))
+
+
+def reg_no_errors(reg_no):
+    """Check the format of a registration number and that its admission year is believable."""
+    match = REG_NO_PATTERN.match(reg_no)
+    if not match:
+        return ["Registration number should look like E35/1234/2022."]
+    year, this_year = int(match.group(1)), datetime.now().year
+    if year > this_year:
+        return [f"The admission year in your registration number ({year}) can't be later than {this_year}."]
+    if year < this_year - MAX_YEARS_SINCE_ADMISSION:
+        return [f"The admission year in your registration number ({year}) is too far back. "
+                f"Only students admitted in {this_year - MAX_YEARS_SINCE_ADMISSION} or later can apply."]
+    return []
+
+
+def mask_email(email):
+    """jane.wanjiru@example.com -> ja********@example.com"""
+    name, _, domain = email.partition("@")
+    return name[:2] + "*" * max(len(name) - 2, 1) + "@" + domain
+
+
+def verification_hash(student_id, code):
+    return hmac.new(app.config["SECRET_KEY"].encode(), f"{student_id}:{code}".encode(), "sha256").hexdigest()
+
+
+def latest_verification(student_id):
+    return get_db().execute(
+        "SELECT * FROM email_verifications WHERE student_id = ? AND used_at IS NULL ORDER BY id DESC LIMIT 1",
+        (student_id,),
+    ).fetchone()
+
+
+def send_verification_code(student):
+    """Email a new 6-digit code to the student, cancelling any earlier code."""
+    db = get_db()
+    code = f"{secrets.randbelow(10**6):06d}"
+    created = datetime.now()
+    db.execute("UPDATE email_verifications SET used_at = ? WHERE student_id = ? AND used_at IS NULL",
+               (now(), student["id"]))
+    db.execute(
+        "INSERT INTO email_verifications (student_id, code_hash, created_at, expires_at) VALUES (?, ?, ?, ?)",
+        (student["id"], verification_hash(student["id"], code), created.isoformat(timespec="seconds"),
+         (created + VERIFY_CODE_LIFETIME).isoformat(timespec="seconds")),
+    )
+    db.commit()
+    send_email(
+        student["email"], f"Your verification code: {code}",
+        f"Dear {student['full_name']},\n\n"
+        f"Your verification code is: {code}\n\n"
+        f"Enter it on the verification page to finish setting up your account for {student['reg_no']}. "
+        f"The code expires in {int(VERIFY_CODE_LIFETIME.total_seconds() // 60)} minutes.\n\n"
+        "If you didn't create this account, you can ignore this email.",
+    )
+    if not notifications.mail_configured():
+        # No email account is set up on this server, so nobody would receive the code.
+        flash(f"Email sending isn't set up on this server yet, so here is your code: {code}", "info")
+
+
+def start_verification(student):
+    """Send the student to the verification page, emailing a code if they don't have a live one."""
+    messages = session.get("_flashes")  # keep messages already flashed on this request
+    session.clear()
+    if messages:
+        session["_flashes"] = messages
+    session["verify_id"] = student["id"]
+    row = latest_verification(student["id"])
+    if not row or datetime.fromisoformat(row["expires_at"]) < datetime.now() or row["attempts"] >= VERIFY_MAX_ATTEMPTS:
+        send_verification_code(student)
+    return redirect(url_for("verify_email"))
+
+
 def parse_payment(form, default_phone):
     """Validate the M-Pesa fields of a form. Returns (code, amount, phone, errors)."""
     code = form.get("mpesa_code", "").strip().upper()
-    phone = form.get("mpesa_phone", "").strip() or default_phone
+    phone = normalize_phone(form.get("mpesa_phone", "").strip() or default_phone)
     errors = []
     try:
         amount = int(form.get("amount", "").replace(",", "").strip())
@@ -247,8 +354,8 @@ def parse_payment(form, default_phone):
         errors.append("That M-Pesa code has already been used.")
     if amount < REPLACEMENT_FEE:
         errors.append(f"The replacement fee is KES {REPLACEMENT_FEE:,}. Enter the amount you paid.")
-    if not re.fullmatch(r"(\+254|0)[17]\d{8}", phone):
-        errors.append("Enter the phone number you paid from, e.g. 0712345678.")
+    if not valid_phone(phone):
+        errors.append("Enter the Kenyan mobile number you paid from, e.g. 0712345678.")
     return code, amount, phone, errors
 
 
@@ -322,18 +429,19 @@ def register():
         reg_no = f.get("reg_no", "").strip().upper()
         full_name = f.get("full_name", "").strip()
         email = f.get("email", "").strip().lower()
-        phone = f.get("phone", "").strip()
+        phone = normalize_phone(f.get("phone", ""))
         password = f.get("password", "")
+        db = get_db()
 
-        errors = []
-        if not REG_NO_PATTERN.match(reg_no):
-            errors.append("Registration number should look like E35/1234/2022.")
-        if not full_name:
-            errors.append("Full name is required.")
-        if "@" not in email:
-            errors.append("Enter a valid email address.")
-        if not re.fullmatch(r"(\+254|0)[17]\d{8}", phone):
-            errors.append("Enter a valid Kenyan phone number, e.g. 0712345678.")
+        errors = reg_no_errors(reg_no)
+        if len(full_name.split()) < 2:
+            errors.append("Enter your full name (at least two names).")
+        if not EMAIL_PATTERN.match(email):
+            errors.append("Enter a valid email address, e.g. jane@gmail.com.")
+        elif db.execute("SELECT 1 FROM students WHERE email = ?", (email,)).fetchone():
+            errors.append("An account with that email address already exists.")
+        if not valid_phone(phone):
+            errors.append("Enter a valid Kenyan mobile number: 07XXXXXXXX or 01XXXXXXXX.")
         if len(password) < 6:
             errors.append("Password must be at least 6 characters.")
         if password != f.get("confirm", ""):
@@ -341,20 +449,27 @@ def register():
 
         if not errors:
             try:
-                get_db().execute(
+                cur = db.execute(
                     "INSERT INTO students (reg_no, full_name, email, phone, password_hash, created_at)"
                     " VALUES (?, ?, ?, ?, ?, ?)",
                     (reg_no, full_name, email, phone, generate_password_hash(password), now()),
                 )
-                get_db().commit()
-                flash("Account created. You can now log in.", "success")
-                return redirect(url_for("login"))
+                db.commit()
+                if not app.config["EMAIL_VERIFICATION"]:
+                    flash("Account created. You can now log in.", "success")
+                    return redirect(url_for("login"))
+                student = db.execute("SELECT * FROM students WHERE id = ?", (cur.lastrowid,)).fetchone()
+                flash(f"Account created. We've emailed a 6-digit code to {mask_email(email)}. "
+                      "Enter it below to verify your email.", "success")
+                return start_verification(student)
             except sqlite3.IntegrityError:
                 errors.append("An account with that registration number already exists.")
 
         for e in errors:
             flash(e, "error")
-    return render_template("register.html")
+    this_year = datetime.now().year
+    return render_template("register.html", this_year=this_year,
+                           min_year=this_year - MAX_YEARS_SINCE_ADMISSION)
 
 
 @app.route("/login", methods=["GET", "POST"])
@@ -365,11 +480,89 @@ def login():
             "SELECT * FROM students WHERE reg_no = ?", (reg_no,)
         ).fetchone()
         if student and check_password_hash(student["password_hash"], request.form.get("password", "")):
+            if app.config["EMAIL_VERIFICATION"] and not student["email_verified_at"]:
+                flash("Please verify your email address to finish setting up your account.", "info")
+                return start_verification(student)
             session.clear()
             session["student_id"] = student["id"]
             return redirect(url_for("dashboard"))
         flash("Wrong registration number or password.", "error")
     return render_template("login.html")
+
+
+def pending_student():
+    """The student who is part-way through email verification, or None."""
+    if "verify_id" not in session:
+        return None
+    return get_db().execute("SELECT * FROM students WHERE id = ?", (session["verify_id"],)).fetchone()
+
+
+@app.route("/verify-email", methods=["GET", "POST"])
+def verify_email():
+    student = pending_student()
+    if not student:
+        return redirect(url_for("login"))
+
+    if request.method == "POST":
+        code = re.sub(r"\s", "", request.form.get("code", ""))
+        row = latest_verification(student["id"])
+        db = get_db()
+        if not row or datetime.fromisoformat(row["expires_at"]) < datetime.now():
+            flash("That code has expired. Click \"Send a new code\".", "error")
+        elif row["attempts"] >= VERIFY_MAX_ATTEMPTS:
+            flash("Too many wrong attempts. Click \"Send a new code\".", "error")
+        elif not hmac.compare_digest(row["code_hash"], verification_hash(student["id"], code)):
+            db.execute("UPDATE email_verifications SET attempts = attempts + 1 WHERE id = ?", (row["id"],))
+            db.commit()
+            left = VERIFY_MAX_ATTEMPTS - row["attempts"] - 1
+            flash(f"That code is wrong. {left} attempt{'s' if left != 1 else ''} left." if left
+                  else "That code is wrong. Click \"Send a new code\" to get another.", "error")
+        else:
+            db.execute("UPDATE email_verifications SET used_at = ? WHERE id = ?", (now(), row["id"]))
+            db.execute("UPDATE students SET email_verified_at = ? WHERE id = ?", (now(), student["id"]))
+            db.commit()
+            session.clear()
+            session["student_id"] = student["id"]
+            flash("Email verified. Welcome!", "success")
+            return redirect(url_for("dashboard"))
+    return render_template("verify_email.html", student=student, masked=mask_email(student["email"]))
+
+
+@app.route("/verify-email/resend", methods=["POST"])
+def resend_verification():
+    student = pending_student()
+    if not student:
+        return redirect(url_for("login"))
+    row = get_db().execute(
+        "SELECT created_at FROM email_verifications WHERE student_id = ? ORDER BY id DESC LIMIT 1",
+        (student["id"],),
+    ).fetchone()
+    if row and datetime.fromisoformat(row["created_at"]) > datetime.now() - VERIFY_RESEND_COOLDOWN:
+        flash("Please wait a minute before asking for another code.", "error")
+    else:
+        send_verification_code(student)
+        flash(f"We've sent a new code to {mask_email(student['email'])}.", "success")
+    return redirect(url_for("verify_email"))
+
+
+@app.route("/verify-email/change", methods=["POST"])
+def change_verification_email():
+    """Let a student fix a mistyped email address before it is verified."""
+    student = pending_student()
+    if not student:
+        return redirect(url_for("login"))
+    email = request.form.get("email", "").strip().lower()
+    db = get_db()
+    if not EMAIL_PATTERN.match(email):
+        flash("Enter a valid email address, e.g. jane@gmail.com.", "error")
+    elif db.execute("SELECT 1 FROM students WHERE email = ? AND id != ?", (email, student["id"])).fetchone():
+        flash("An account with that email address already exists.", "error")
+    else:
+        db.execute("UPDATE students SET email = ? WHERE id = ?", (email, student["id"]))
+        db.commit()
+        send_verification_code(db.execute("SELECT * FROM students WHERE id = ?", (student["id"],)).fetchone())
+        flash(f"Email address updated. We've sent a new code to {mask_email(email)}.", "success")
+    return redirect(url_for("verify_email"))
 
 
 @app.route("/logout")
@@ -446,8 +639,9 @@ def reset_password(token):
             flash("Passwords do not match.", "error")
         else:
             db = get_db()
-            db.execute("UPDATE students SET password_hash = ? WHERE id = ?",
-                       (generate_password_hash(password), reset["student_id"]))
+            # Opening the emailed link also proves the student owns the email address.
+            db.execute("UPDATE students SET password_hash = ?, email_verified_at = COALESCE(email_verified_at, ?)"
+                       " WHERE id = ?", (generate_password_hash(password), now(), reset["student_id"]))
             # Use up this link and any other unused links for the same student.
             db.execute("UPDATE password_resets SET used_at = ? WHERE student_id = ? AND used_at IS NULL",
                        (now(), reset["student_id"]))
