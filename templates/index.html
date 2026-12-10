@@ -1,16 +1,56 @@
 {% extends "base.html" %}
 {% block content %}
-<section class="card">
-  <h1>Lost or damaged your student ID?</h1>
-  <p>Apply for a replacement Kenyatta University student ID online. You will need:</p>
-  <ul>
-    <li>Your registration number (e.g. E35/1234/2022)</li>
-    <li>A recent passport-size photo (JPG or PNG)</li>
-    <li>M-Pesa to pay the replacement fee</li>
-  </ul>
-  <p>
-    <a class="button" href="{{ url_for('register') }}">Create an account</a>
-    <a class="button secondary" href="{{ url_for('login') }}">I already have an account</a>
-  </p>
+<section class="hero">
+  <div>
+    <span class="eyebrow">Online · no queues</span>
+    <h1>Lost or damaged your student ID?</h1>
+    <p>Apply for a replacement in minutes, pay the fee with M-Pesa, and follow every step
+      until your new ID is ready to collect.</p>
+    <div class="hero-actions">
+      <a class="button" href="{{ url_for('register') }}">Create an account</a>
+      <a class="button ghost" href="{{ url_for('login') }}">I already have an account</a>
+    </div>
+  </div>
+  <div class="id-card-scene" aria-hidden="true">
+    <div class="id-card">
+      <div class="stripe"></div>
+      <div class="label">Student ID</div>
+      <span class="new-badge">NEW</span>
+      <div class="chip"></div>
+      <div class="photo-box"></div>
+      <div class="lines"><span></span><span></span><span></span></div>
+    </div>
+  </div>
 </section>
+
+<div class="section-title reveal">
+  <h2>How it works</h2>
+  <p>Three steps from lost to replaced.</p>
+</div>
+<div class="how-steps">
+  <div class="how-step reveal">
+    <div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/></svg></div>
+    <h3>Register</h3>
+    <p>Sign up with your registration number and confirm your email with a code.</p>
+  </div>
+  <div class="how-step reveal">
+    <div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01M9 7h6M9 11h6"/></svg></div>
+    <h3>Apply &amp; pay</h3>
+    <p>Upload a passport photo and enter your M-Pesa code for the KES {{ "{:,}".format(fee) }} fee.</p>
+  </div>
+  <div class="how-step reveal">
+    <div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></div>
+    <h3>Collect</h3>
+    <p>Track your application and get an email when your new ID is ready.</p>
+  </div>
+</div>
+
+<div class="section-title reveal">
+  <h2>What you need</h2>
+</div>
+<div class="needs reveal">
+  <div class="need"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Your registration number</div>
+  <div class="need"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>A passport-size photo (JPG or PNG)</div>
+  <div class="need"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>M-Pesa for the replacement fee</div>
+</div>
 {% endblock %}

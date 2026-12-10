@@ -3,8 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#143d7a">
   <title>{% block title %}Student ID Replacement{% endblock %} · Kenyatta University</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231a4f9c'/%3E%3Crect x='6' y='9' width='20' height='14' rx='2' fill='none' stroke='white' stroke-width='2'/%3E%3Ccircle cx='12' cy='15' r='2.2' fill='white'/%3E%3Cpath d='M16 14h6M16 18h4' stroke='white' stroke-width='2'/%3E%3C/svg%3E">
+  <script>document.documentElement.classList.add("js")</script>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <script src="{{ url_for('static', filename='app.js') }}" defer></script>
 </head>
 <body>
   {# Remove this banner only if Kenyatta University adopts the system officially. #}
@@ -12,30 +16,43 @@
     <strong>Student project demo.</strong> This is not an official Kenyatta University system.
     Do not send real M-Pesa payments or use your real university password.
   </div>
+  {% macro navlink(endpoint, label) -%}
+    <a href="{{ url_for(endpoint) }}" class="{{ 'active' if request.endpoint == endpoint else '' }}">{{ label }}</a>
+  {%- endmacro %}
   <header>
-    <a class="brand" href="{{ url_for('index') }}">KU Student ID Replacement</a>
+    <a class="brand" href="{{ url_for('index') }}">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><path d="M6.5 16c.6-1.4 1.5-2 2.5-2s1.9.6 2.5 2M14 10h4M14 14h3"/></svg>
+      </span>
+      KU Student ID Replacement
+    </a>
     <nav>
       {% if session.admin_id %}
-        <a href="{{ url_for('admin_dashboard') }}">All applications</a>
+        {{ navlink('admin_dashboard', 'All applications') }}
         <a href="{{ url_for('logout') }}">Log out</a>
       {% elif session.student_id %}
-        <a href="{{ url_for('dashboard') }}">My applications</a>
-        <a href="{{ url_for('apply') }}">Apply</a>
+        {{ navlink('dashboard', 'My applications') }}
+        {{ navlink('apply', 'Apply') }}
         <a href="{{ url_for('logout') }}">Log out</a>
       {% else %}
-        <a href="{{ url_for('login') }}">Log in</a>
-        <a href="{{ url_for('register') }}">Register</a>
-        <a href="{{ url_for('admin_login') }}">Staff</a>
+        {{ navlink('login', 'Log in') }}
+        {{ navlink('register', 'Register') }}
+        {{ navlink('admin_login', 'Staff') }}
       {% endif %}
     </nav>
   </header>
   <main>
     {% with messages = get_flashed_messages(with_categories=true) %}
-      {% for category, message in messages %}
-        <div class="flash {{ category }}">{{ message }}</div>
-      {% endfor %}
+      {% if messages %}
+        <div class="flashes" role="status" aria-live="polite">
+          {% for category, message in messages %}
+            <div class="flash {{ category }}">{{ message }}</div>
+          {% endfor %}
+        </div>
+      {% endif %}
     {% endwith %}
     {% block content %}{% endblock %}
   </main>
+  <footer>KU Student ID Replacement System · a student project</footer>
 </body>
 </html>

@@ -2,8 +2,9 @@
 {% block title %}Apply{% endblock %}
 {% block content %}
 <section class="card narrow">
+  <div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><path d="M6.5 16c.6-1.4 1.5-2 2.5-2s1.9.6 2.5 2M14 10h4M14 14h3"/></svg></div>
   <h1>Apply for a replacement ID</h1>
-  <p class="muted">{{ student.full_name }} · {{ student.reg_no }}</p>
+  <p class="lead">{{ student.full_name }} · {{ student.reg_no }}</p>
   <form method="post" enctype="multipart/form-data">
     <label>Reason for replacement
       <select name="reason" required>
@@ -16,8 +17,9 @@
     <label>What happened? (optional)
       <textarea name="description" rows="3" placeholder="e.g. Lost near the library on 2 Dec">{{ request.form.description }}</textarea>
     </label>
-    <label>Passport photo (JPG/PNG)
-      <input type="file" name="photo" accept=".jpg,.jpeg,.png" required>
+    <label>Passport photo (JPG/PNG, under 5 MB)
+      <input type="file" name="photo" accept=".jpg,.jpeg,.png" required data-preview="photo-preview">
+      <span class="photo-preview" id="photo-preview"><img alt="Selected photo"><span></span></span>
     </label>
 
     {% include "_payment_fields.html" %}

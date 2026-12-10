@@ -7,19 +7,19 @@
 
   <div class="stats">
     <a class="stat highlight {% if payment == 'Pending' %}active{% endif %}" href="{{ url_for('admin_dashboard', payment='Pending') }}">
-      <strong>{{ pending_payments }}</strong>Payments to verify
+      <strong data-count="{{ pending_payments }}">{{ pending_payments }}</strong>Payments to verify
     </a>
     <div class="stat">
-      <strong>KES {{ "{:,}".format(fees_verified) }}</strong>Fees verified
+      <strong data-count="{{ fees_verified }}" data-prefix="KES ">KES {{ "{:,}".format(fees_verified) }}</strong>Fees verified
     </div>
   </div>
   <div class="stats">
     <a class="stat {% if not status and not payment %}active{% endif %}" href="{{ url_for('admin_dashboard', q=q) }}">
-      <strong>{{ counts.values()|sum }}</strong>All
+      <strong data-count="{{ counts.values()|sum }}">{{ counts.values()|sum }}</strong>All
     </a>
     {% for s in statuses %}
       <a class="stat {% if status == s %}active{% endif %}" href="{{ url_for('admin_dashboard', status=s, q=q) }}">
-        <strong>{{ counts[s] }}</strong>{{ s }}
+        <strong data-count="{{ counts[s] }}">{{ counts[s] }}</strong>{{ s }}
       </a>
     {% endfor %}
   </div>
@@ -33,7 +33,7 @@
   </form>
 
   {% if apps %}
-    <table>
+    <div class="table-wrap"><table>
       <thead>
         <tr><th>Reference</th><th>Student</th><th>Reason</th><th>Submitted</th><th>Status</th><th>Payment</th><th></th></tr>
       </thead>
@@ -50,9 +50,9 @@
           </tr>
         {% endfor %}
       </tbody>
-    </table>
+    </table></div>
   {% else %}
-    <p>No applications match.</p>
+    <p class="empty">No applications match.</p>
   {% endif %}
 </section>
 {% endblock %}

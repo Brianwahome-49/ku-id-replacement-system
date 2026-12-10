@@ -1,46 +1,70 @@
 {% extends "base.html" %}
 {% block title %}My applications{% endblock %}
 {% block content %}
+{% set check %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>{% endset %}
 <section class="card">
-  <h1>Welcome, {{ student.full_name }}</h1>
-  <p class="muted">{{ student.reg_no }} · {{ student.email }} · {{ student.phone }}</p>
+  <div class="welcome">
+    <div class="who">
+      <div class="avatar" aria-hidden="true">{{ student.full_name.split()[0][0] }}{{ student.full_name.split()[-1][0] }}</div>
+      <div>
+        <h1>Welcome, {{ student.full_name }}</h1>
+        <div class="muted">{{ student.reg_no }} · {{ student.email }} · {{ student.phone }}</div>
+      </div>
+    </div>
+    <a class="button" href="{{ url_for('apply') }}">+ New application</a>
+  </div>
 
   <h2>My applications</h2>
-  {% if apps %}
-    <table>
-      <thead>
-        <tr><th>Reference</th><th>Reason</th><th>Submitted</th><th>Status</th><th>Payment</th><th>Message from staff</th><th>Documents</th></tr>
-      </thead>
-      <tbody>
-        {% for a in apps %}
-          <tr>
-            <td>{{ a.reference }}</td>
-            <td>{{ reasons[a.reason] }}</td>
-            <td>{{ a.submitted_at }}</td>
-            <td><span class="status {{ a.status|lower }}">{{ a.status }}</span></td>
-            <td>
-              {% include "_payment_badge.html" %}
-              {% if a.status not in ('Rejected', 'Collected') and a.payment_status not in ('Pending', 'Verified') %}
-                <br><a href="{{ url_for('submit_payment', app_id=a.id) }}">Submit payment</a>
-              {% endif %}
-              {% if a.payment_status == 'Rejected' and a.payment_note %}
-                <br><span class="muted">{{ a.payment_note }}</span>
-              {% endif %}
-            </td>
-            <td>
-              {% if a.status == 'Printed' %}Your new ID is ready for collection. {% endif %}
-              {{ a.admin_note or '' }}
-            </td>
-            <td>
-              <a href="{{ url_for('uploaded_file', name=a.photo_file) }}" target="_blank">Photo</a>
-            </td>
-          </tr>
-        {% endfor %}
-      </tbody>
-    </table>
+  {% for a in apps %}
+    {% set paid = a.payment_status == 'Verified' %}
+    <article class="app-card">
+      <div class="app-head">
+        <span class="app-ref">{{ a.reference }}</span>
+        <span>
+          <span class="status {{ a.status|lower }}">{{ a.status }}</span>
+          {% include "_payment_badge.html" %}
+        </span>
+      </div>
+      <div class="app-meta">
+        <span>Reason: {{ reasons[a.reason] }}</span>
+        <span>Submitted {{ a.submitted_at }}</span>
+        <a href="{{ url_for('uploaded_file', name=a.photo_file) }}" target="_blank">View photo</a>
+      </div>
+
+      {% if a.status == 'Rejected' %}
+        <div class="app-note bad"><strong>Not approved.</strong> {{ a.admin_note or '' }}
+          You can submit a new application.</div>
+      {% else %}
+        {% set done = {'Submitted': 1 if paid else 0, 'Approved': 2, 'Printed': 3, 'Collected': 4}[a.status] %}
+        <div class="tracker" role="img" aria-label="Progress: {{ a.status }}">
+          <div class="fill" style="--progress: {{ done * 20 }}%"></div>
+          {% for label in ['Submitted', 'Paid', 'Approved', 'Printed', 'Collected'] %}
+            <div class="step {{ 'done' if loop.index0 <= done else ('current' if loop.index0 == done + 1 else '') }}">
+              <span class="dot">{{ check }}</span>{{ label }}
+            </div>
+          {% endfor %}
+        </div>
+        {% if a.status == 'Printed' %}
+          <div class="app-note good"><strong>Your new ID is ready for collection.</strong> {{ a.admin_note or '' }}</div>
+        {% elif a.payment_status == 'Rejected' %}
+          <div class="app-note bad"><strong>Payment rejected.</strong> {{ a.payment_note or '' }}</div>
+        {% elif a.admin_note %}
+          <div class="app-note">{{ a.admin_note }}</div>
+        {% endif %}
+      {% endif %}
+
+      {% if a.status not in ('Rejected', 'Collected') and a.payment_status not in ('Pending', 'Verified') %}
+        <div class="app-actions">
+          <a class="button small" href="{{ url_for('submit_payment', app_id=a.id) }}">Submit payment</a>
+        </div>
+      {% endif %}
+    </article>
   {% else %}
-    <p>You have no applications yet.</p>
-  {% endif %}
-  <p><a class="button" href="{{ url_for('apply') }}">New application</a></p>
+    <div class="empty">
+      <div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><path d="M14 10h4M14 14h3"/></svg></div>
+      <p>You have no applications yet.</p>
+      <a class="button" href="{{ url_for('apply') }}">Apply for a replacement ID</a>
+    </div>
+  {% endfor %}
 </section>
 {% endblock %}
