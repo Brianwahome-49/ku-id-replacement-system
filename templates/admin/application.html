@@ -14,6 +14,10 @@
         <dt>Email</dt><dd>{{ a.email }}</dd>
         <dt>Phone</dt><dd>{{ a.phone }}</dd>
       </dl>
+      <form method="post" action="{{ url_for('staff_send_reset', student_id=a.student_id) }}" class="inline-form">
+        <input type="hidden" name="app_id" value="{{ a.id }}">
+        <button type="submit" class="link-button">Email the student a password reset link</button>
+      </form>
 
       <h2>Application</h2>
       <dl>

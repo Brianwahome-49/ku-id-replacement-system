@@ -5,19 +5,22 @@
   <figure class="card-photo"><img src="{{ url_for('static', filename='img/ku-library.jpg') }}" alt="Kenyatta University Post Modern Library"><figcaption>KU Post Modern Library</figcaption></figure>
   <div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/></svg></div>
   <h1>Create an account</h1>
-  <p class="lead">It takes a minute. We'll verify your email with a code.</p>
+  <p class="lead">It takes a minute. We'll verify your university email with a code.</p>
   <form method="post">
     <label>Registration number
       <span class="hint">The last part is your admission year ({{ min_year }}–{{ this_year }}).</span>
-      <input name="reg_no" placeholder="E35/1234/{{ this_year - 2 }}" value="{{ request.form.reg_no }}" required>
+      <input name="reg_no" placeholder="E35/1234/{{ this_year - 2 }}" value="{{ request.form.reg_no }}" required
+             data-school-email="school-email" data-domain="{{ email_domain }}">
     </label>
     <label>Full name
       <input name="full_name" placeholder="Jane Wanjiru Kamau" value="{{ request.form.full_name }}" required>
     </label>
-    <label>Email
-      <span class="hint">We'll send a code to this address to verify it.</span>
-      <input type="email" name="email" value="{{ request.form.email }}" required>
-    </label>
+    <div class="field-note">
+      <span class="label">University email</span>
+      <span class="hint">Made from your registration number: the middle part, a dot, then the year.
+        We'll send a code there to verify it.</span>
+      <output id="school-email" class="school-email">e.g. 1234.{{ this_year - 2 }}@{{ email_domain }}</output>
+    </div>
     <label>Phone number
       <span class="hint">Kenyan mobile number: 07XXXXXXXX or 01XXXXXXXX.</span>
       <input name="phone" type="tel" placeholder="0712345678" value="{{ request.form.phone }}" required>

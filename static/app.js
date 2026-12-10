@@ -92,4 +92,18 @@
   document.querySelectorAll(".code-input").forEach(function (input) {
     input.addEventListener("input", function () { input.value = input.value.replace(/\D/g, "").slice(0, 6); });
   });
+
+  // 7. Register page: show the university email made from the reg no (E35/1234/2022 -> 1234.2022@...).
+  document.querySelectorAll("input[data-school-email]").forEach(function (input) {
+    var out = document.getElementById(input.dataset.schoolEmail);
+    if (!out) return;
+    var example = out.textContent;
+    function update() {
+      var m = input.value.trim().toUpperCase().match(/^[A-Z][A-Z0-9]{1,4}\/(\d{3,6})\/(\d{4})$/);
+      out.textContent = m ? m[1] + "." + m[2] + "@" + input.dataset.domain : example;
+      out.classList.toggle("ok", !!m);
+    }
+    input.addEventListener("input", update);
+    update();
+  });
 })();

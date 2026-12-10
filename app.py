@@ -49,12 +49,14 @@ COLLECTION_POINT = os.environ.get("ID_COLLECTION_POINT", "the Student ID office"
 PHOTO_EXTENSIONS = {"jpg", "jpeg", "png"}
 REASONS = {"lost": "Lost", "stolen": "Stolen", "damaged": "Damaged"}
 # KU registration numbers look like E35/1234/2022 or J17S/12345/2021
-REG_NO_PATTERN = re.compile(r"^[A-Z][A-Z0-9]{1,4}/\d{3,6}/(\d{4})$")
+REG_NO_PATTERN = re.compile(r"^[A-Z][A-Z0-9]{1,4}/(\d{3,6})/(\d{4})$")
+# Every student uses their university email: <middle part of reg no>.<year>@students.ku.ac.ke,
+# e.g. E35/1234/2022 -> 1234.2022@students.ku.ac.ke
+STUDENT_EMAIL_DOMAIN = os.environ.get("STUDENT_EMAIL_DOMAIN", "").strip().lower() or "students.ku.ac.ke"
 # The admission year (last part of the reg no) must be this year or at most this many years earlier.
 MAX_YEARS_SINCE_ADMISSION = int(os.environ.get("MAX_YEARS_SINCE_ADMISSION", "10"))
 # Kenyan mobile numbers: 07XXXXXXXX, 010XXXXXXX or 011XXXXXXX (also accepted as +254... / 254...).
 PHONE_PATTERN = re.compile(r"^0(?:7\d{8}|1[01]\d{7})$")
-EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$")
 
 # Email verification codes sent after registering.
 VERIFY_CODE_LIFETIME = timedelta(minutes=15)
@@ -295,6 +297,12 @@ def init_db():
             db.execute("ALTER TABLE students ADD COLUMN email_verified_at TEXT")
         if "role" not in {r[1] for r in db.execute("PRAGMA table_info(admins)")}:
             db.execute("ALTER TABLE admins ADD COLUMN role TEXT NOT NULL DEFAULT 'admin'")
+        # Students now use their university email (1234.2022@students.ku.ac.ke); move older accounts over.
+        for student_id, reg_no, old_email in db.execute("SELECT id, reg_no, email FROM students").fetchall():
+            email = school_email(reg_no)
+            if email and email != old_email and not db.execute(
+                    "SELECT 1 FROM students WHERE email = ?", (email,)).fetchone():
+                db.execute("UPDATE students SET email = ? WHERE id = ?", (email, student_id))
 
 
 # ---------------------------------------------------------------- helpers
@@ -384,13 +392,28 @@ def reg_no_errors(reg_no):
     match = REG_NO_PATTERN.match(reg_no)
     if not match:
         return ["Registration number should look like E35/1234/2022."]
-    year, this_year = int(match.group(1)), datetime.now().year
+    year, this_year = int(match.group(2)), datetime.now().year
     if year > this_year:
         return [f"The admission year in your registration number ({year}) can't be later than {this_year}."]
     if year < this_year - MAX_YEARS_SINCE_ADMISSION:
         return [f"The admission year in your registration number ({year}) is too far back. "
                 f"Only students admitted in {this_year - MAX_YEARS_SINCE_ADMISSION} or later can apply."]
     return []
+
+
+def school_email(reg_no):
+    """The university email for a registration number: E35/1234/2022 -> 1234.2022@students.ku.ac.ke."""
+    match = REG_NO_PATTERN.match(reg_no.strip().upper())
+    return f"{match.group(1)}.{match.group(2)}@{STUDENT_EMAIL_DOMAIN}" if match else None
+
+
+def find_student(identifier):
+    """Look a student up by registration number or university email address."""
+    identifier = identifier.strip()
+    db = get_db()
+    if "@" in identifier:
+        return db.execute("SELECT * FROM students WHERE email = ?", (identifier.lower(),)).fetchone()
+    return db.execute("SELECT * FROM students WHERE reg_no = ?", (identifier.upper(),)).fetchone()
 
 
 def mask_email(email):
@@ -646,7 +669,7 @@ def register():
         f = request.form
         reg_no = f.get("reg_no", "").strip().upper()
         full_name = f.get("full_name", "").strip()
-        email = f.get("email", "").strip().lower()
+        email = school_email(reg_no)
         phone = normalize_phone(f.get("phone", ""))
         password = f.get("password", "")
         db = get_db()
@@ -654,10 +677,10 @@ def register():
         errors = reg_no_errors(reg_no)
         if len(full_name.split()) < 2:
             errors.append("Enter your full name (at least two names).")
-        if not EMAIL_PATTERN.match(email):
-            errors.append("Enter a valid email address, e.g. jane@gmail.com.")
-        elif db.execute("SELECT 1 FROM students WHERE email = ?", (email,)).fetchone():
-            errors.append("An account with that email address already exists.")
+        if email and db.execute("SELECT 1 FROM students WHERE email = ? AND reg_no != ?",
+                                (email, reg_no)).fetchone():
+            errors.append(f"An account already uses the university email {email}. "
+                          "Check your registration number, or contact the Student ID office.")
         if not valid_phone(phone):
             errors.append("Enter a valid Kenyan mobile number: 07XXXXXXXX or 01XXXXXXXX.")
         if len(password) < 6:
@@ -686,17 +709,14 @@ def register():
         for e in errors:
             flash(e, "error")
     this_year = datetime.now().year
-    return render_template("register.html", this_year=this_year,
+    return render_template("register.html", this_year=this_year, email_domain=STUDENT_EMAIL_DOMAIN,
                            min_year=this_year - MAX_YEARS_SINCE_ADMISSION)
 
 
 @app.route("/login", methods=["GET", "POST"])
 def login():
     if request.method == "POST":
-        reg_no = request.form.get("reg_no", "").strip().upper()
-        student = get_db().execute(
-            "SELECT * FROM students WHERE reg_no = ?", (reg_no,)
-        ).fetchone()
+        student = find_student(request.form.get("reg_no", ""))
         if student and check_password_hash(student["password_hash"], request.form.get("password", "")):
             if app.config["EMAIL_VERIFICATION"] and not student["email_verified_at"]:
                 flash("Please verify your email address to finish setting up your account.", "info")
@@ -704,7 +724,8 @@ def login():
             session.clear()
             session["student_id"] = student["id"]
             return redirect(url_for("dashboard"))
-        flash("Wrong registration number or password.", "error")
+        flash("Wrong registration number or password. "
+              "If you've forgotten your password, click \"Forgot password?\" to reset it.", "error")
     return render_template("login.html")
 
 
@@ -764,22 +785,25 @@ def resend_verification():
 
 
 @app.route("/verify-email/change", methods=["POST"])
-def change_verification_email():
-    """Let a student fix a mistyped email address before it is verified."""
+def change_verification_reg_no():
+    """Let a student fix a mistyped registration number (and so their university email) before verifying."""
     student = pending_student()
     if not student:
         return redirect(url_for("login"))
-    email = request.form.get("email", "").strip().lower()
+    reg_no = request.form.get("reg_no", "").strip().upper()
     db = get_db()
-    if not EMAIL_PATTERN.match(email):
-        flash("Enter a valid email address, e.g. jane@gmail.com.", "error")
-    elif db.execute("SELECT 1 FROM students WHERE email = ? AND id != ?", (email, student["id"])).fetchone():
-        flash("An account with that email address already exists.", "error")
+    errors = reg_no_errors(reg_no)
+    email = school_email(reg_no)
+    if errors:
+        flash(errors[0], "error")
+    elif db.execute("SELECT 1 FROM students WHERE (reg_no = ? OR email = ?) AND id != ?",
+                    (reg_no, email, student["id"])).fetchone():
+        flash("An account with that registration number already exists.", "error")
     else:
-        db.execute("UPDATE students SET email = ? WHERE id = ?", (email, student["id"]))
+        db.execute("UPDATE students SET reg_no = ?, email = ? WHERE id = ?", (reg_no, email, student["id"]))
         db.commit()
         send_verification_code(db.execute("SELECT * FROM students WHERE id = ?", (student["id"],)).fetchone())
-        flash(f"Email address updated. We've sent a new code to {mask_email(email)}.", "success")
+        flash(f"Registration number changed to {reg_no}. We've sent a new code to {email}.", "success")
     return redirect(url_for("verify_email"))
 
 
@@ -793,42 +817,69 @@ def hash_token(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+def send_reset_link(student, requested_by=None):
+    """Email a one-time password reset link and return it, or None if one was sent in the last few minutes."""
+    db = get_db()
+    last = db.execute(
+        "SELECT created_at FROM password_resets WHERE student_id = ? ORDER BY id DESC LIMIT 1",
+        (student["id"],),
+    ).fetchone()
+    if last and datetime.fromisoformat(last["created_at"]) > datetime.now() - RESET_EMAIL_COOLDOWN:
+        return None
+    token = secrets.token_urlsafe(32)
+    created = datetime.now()
+    db.execute(
+        "INSERT INTO password_resets (student_id, token_hash, created_at, expires_at) VALUES (?, ?, ?, ?)",
+        (student["id"], hash_token(token), created.isoformat(timespec="seconds"),
+         (created + RESET_LINK_LIFETIME).isoformat(timespec="seconds")),
+    )
+    db.commit()
+    link = url_for("reset_password", token=token, _external=True)
+    why = (f"The Student ID office sent you this link to reset the password for {student['reg_no']}."
+           if requested_by else f"We received a request to reset the password for {student['reg_no']}.")
+    send_email(
+        student["email"], "Reset your password",
+        f"Dear {student['full_name']},\n\n{why}\n\n"
+        f"Open this link to choose a new password (it works once, for 1 hour):\n{link}\n\n"
+        "If you didn't ask for this, you can ignore this email. Your password won't change.",
+    )
+    return link
+
+
 @app.route("/forgot-password", methods=["GET", "POST"])
 def forgot_password():
     if request.method == "POST":
-        reg_no = request.form.get("reg_no", "").strip().upper()
-        db = get_db()
-        student = db.execute("SELECT * FROM students WHERE reg_no = ?", (reg_no,)).fetchone()
+        student = find_student(request.form.get("reg_no", ""))
         if student:
-            last = db.execute(
-                "SELECT created_at FROM password_resets WHERE student_id = ? ORDER BY id DESC LIMIT 1",
-                (student["id"],),
-            ).fetchone()
-            recently_sent = last and datetime.fromisoformat(last["created_at"]) > datetime.now() - RESET_EMAIL_COOLDOWN
-            if not recently_sent:
-                token = secrets.token_urlsafe(32)
-                created = datetime.now()
-                db.execute(
-                    "INSERT INTO password_resets (student_id, token_hash, created_at, expires_at)"
-                    " VALUES (?, ?, ?, ?)",
-                    (student["id"], hash_token(token), created.isoformat(timespec="seconds"),
-                     (created + RESET_LINK_LIFETIME).isoformat(timespec="seconds")),
-                )
-                db.commit()
-                link = url_for("reset_password", token=token, _external=True)
-                send_email(
-                    student["email"], "Reset your password",
-                    f"Dear {student['full_name']},\n\n"
-                    f"We received a request to reset the password for {student['reg_no']}.\n\n"
-                    f"Open this link to choose a new password (it works once, for 1 hour):\n{link}\n\n"
-                    "If you didn't ask for this, you can ignore this email. Your password won't change.",
-                )
+            send_reset_link(student)
         # Same message whether or not the account exists, so this page can't be
         # used to find out which registration numbers are registered.
-        flash("If that registration number has an account, we've emailed a password reset link "
-              "to the email address on the account. Check your inbox (and spam folder).", "success")
+        flash("If that account exists, we've emailed a password reset link to its university email "
+              f"(e.g. 1234.2022@{STUDENT_EMAIL_DOMAIN}). Check your inbox and spam folder. "
+              "The link works once, for 1 hour.", "success")
         return redirect(url_for("login"))
-    return render_template("forgot_password.html")
+    return render_template("forgot_password.html", email_domain=STUDENT_EMAIL_DOMAIN)
+
+
+@app.route("/admin/students/<int:student_id>/reset-password", methods=["POST"])
+@admin_required
+def staff_send_reset(student_id):
+    """Staff send a reset link to a student who can't get into their account."""
+    student = get_db().execute("SELECT * FROM students WHERE id = ?", (student_id,)).fetchone()
+    if not student:
+        abort(404)
+    link = send_reset_link(student, requested_by=current_admin()["username"])
+    if link and not notifications.mail_configured():
+        # Nobody would receive the email, so give the link to staff to hand over in person
+        # (after checking the student's identity).
+        flash(f"Email sending isn't set up on this server yet. Check the student's identity, then give "
+              f"them this one-time link (valid 1 hour): {link}", "info")
+    elif link:
+        flash(f"Password reset link emailed to {student['email']}.", "success")
+    else:
+        flash("A reset link was sent to this student a moment ago. Wait 2 minutes before sending another.", "error")
+    app_id = request.form.get("app_id", type=int)
+    return redirect(url_for("admin_application", app_id=app_id) if app_id else url_for("admin_dashboard"))
 
 
 def valid_reset(token):

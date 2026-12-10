@@ -19,10 +19,12 @@
   </form>
 
   <details>
-    <summary>Wrong email address?</summary>
-    <form method="post" action="{{ url_for('change_verification_email') }}">
-      <label>Correct email address
-        <input type="email" name="email" required>
+    <summary>Wrong registration number?</summary>
+    <p class="muted">Your email is made from your registration number ({{ student.reg_no }}).
+      Correct the number and we'll send a code to the right university email.</p>
+    <form method="post" action="{{ url_for('change_verification_reg_no') }}">
+      <label>Correct registration number
+        <input name="reg_no" placeholder="E35/1234/2022" required>
       </label>
       <button type="submit" class="secondary-button">Update and send code</button>
     </form>

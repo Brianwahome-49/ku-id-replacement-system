@@ -7,9 +7,10 @@ A Flask web app that lets students apply online for a replacement student ID.
 > **Student project demo.** This is not an official Kenyatta University system.
 
 ## Features (v1)
-- Students register and log in with their registration number (e.g. `E35/1234/2022`).
-- Registration checks: the admission year in the reg no must be this year or at most `MAX_YEARS_SINCE_ADMISSION` (default 10) years earlier; the phone must be a Kenyan mobile number (07XXXXXXXX, 010/011XXXXXXX, or +254...); full name needs at least two names; one account per email.
-- **Email verification:** after registering, students enter a 6-digit code emailed to them (valid 15 minutes, 5 tries, new code at most once a minute) before they can log in. They can fix a mistyped email on the same page. While email sending isn't set up, the code is shown on the page instead.
+- Students register and log in with their registration number (e.g. `E35/1234/2022`) or their university email.
+- **University email:** every student's email is made from their reg no: the middle part, a dot, the admission year, then `@students.ku.ac.ke`. So `E35/1234/2022` gets `1234.2022@students.ku.ac.ke`. Students don't type an email; the register page shows it as they type the reg no. Accounts created before this rule are moved to their university email when the app starts. Change the domain with `STUDENT_EMAIL_DOMAIN`.
+- Registration checks: the admission year in the reg no must be this year or at most `MAX_YEARS_SINCE_ADMISSION` (default 10) years earlier; the phone must be a Kenyan mobile number (07XXXXXXXX, 010/011XXXXXXX, or +254...); full name needs at least two names; one account per university email.
+- **Email verification:** after registering, students enter a 6-digit code emailed to them (valid 15 minutes, 5 tries, new code at most once a minute) before they can log in. If they typed the wrong reg no, they can correct it on the same page, which also corrects the email. While email sending isn't set up, the code is shown on the page instead.
 - Apply for a replacement: reason (lost / stolen / damaged), description and passport photo.
 - Each application gets a reference number like `KU-IDR-20261208-A1B2C3`.
 - Dashboard listing the student's applications, status and any message from staff.
@@ -41,8 +42,9 @@ Students are emailed when they apply (with what to pay and where), when the fina
 Emails are sent in the background, so a slow or broken mail server never blocks staff. A failed email is shown as **Failed** with the error.
 
 ### Forgot password
-- **Students:** "Forgot password?" on the login page. They enter their reg no and get an email with a reset link that works once, for 1 hour. The page shows the same message whether or not the reg no is registered, and sends at most one email every 2 minutes per student.
-- **Staff:** double-click **reset_admin_password.bat** (or run `venv\Scripts\flask --app app reset-admin-password`).
+- **Students:** "Forgot password?" on the login page. They enter their reg no or university email and get an email at their university email with a reset link that works once, for 1 hour. The page shows the same message whether or not the reg no is registered, and sends at most one email every 2 minutes per student.
+- **Staff helping a student:** on an application's page, **Email the student a password reset link**. While email sending isn't set up, the link is shown to the staff member instead, to hand over after checking the student's ID.
+- **Staff's own password:** double-click **reset_admin_password.bat** (or run `venv\Scripts\flask --app app reset-admin-password`).
 
 ## Photo credits
 Campus photos in `static/img/` are by **Thorkild Tylleskar**, licensed

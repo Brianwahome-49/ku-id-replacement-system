@@ -522,3 +522,15 @@ label.check input { width: auto; margin-top: .2rem; }
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
   .js .reveal { opacity: 1; transform: none; }
 }
+
+/* ---------- university email on the register page ---------- */
+.hint.right { float: right; margin-top: 0; font-weight: 600; }
+.field-note { margin-bottom: 1.1rem; font-size: .93rem; }
+.field-note .label { font-weight: 600; }
+.school-email {
+  display: block; margin-top: .4rem; padding: .7rem .85rem;
+  background: var(--blue-50, #eef4fd); border: 1.5px dashed var(--field); border-radius: 10px;
+  font-family: ui-monospace, Consolas, monospace; color: var(--muted); word-break: break-all;
+}
+.school-email.ok { color: var(--blue-800); border-style: solid; border-color: var(--blue-500); }
+.detail-grid .inline-form { text-align: left; margin-top: -.4rem; }
