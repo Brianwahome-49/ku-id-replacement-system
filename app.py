@@ -1,7 +1,9 @@
 """Kenyatta University Student ID Replacement System (Flask)."""
 
+import csv
 import hashlib
 import hmac
+import io
 import os
 import re
 import secrets
@@ -13,7 +15,7 @@ from functools import wraps
 
 import click
 from flask import (
-    Flask, abort, flash, g, redirect, render_template, request,
+    Flask, Response, abort, flash, g, redirect, render_template, request,
     send_from_directory, session, url_for,
 )
 from werkzeug.middleware.proxy_fix import ProxyFix
@@ -71,13 +73,39 @@ TRANSITIONS = {
 # Statuses that mean the application is finished; a student may then apply again.
 CLOSED_STATUSES = ("Rejected", "Collected")
 
-# M-Pesa payment settings. Set the real values with environment variables
-# (ID_REPLACEMENT_FEE, MPESA_PAYBILL); the defaults below are placeholders.
+# ---- Fees. The replacement fee is charged to the student's university fee account.
+# Fee balances: a POSITIVE balance means the student owes the university; NEGATIVE means credit.
 REPLACEMENT_FEE = int(os.environ.get("ID_REPLACEMENT_FEE", "1000"))
-MPESA_PAYBILL = os.environ.get("MPESA_PAYBILL", "000000")
-PAYMENT_STATUSES = ["Pending", "Verified", "Rejected"]
-# M-Pesa transaction codes are 10 letters/digits, e.g. QJK3L9X2PA
-MPESA_CODE_PATTERN = re.compile(r"^[A-Z0-9]{10}$")
+# Fee status of an application.
+FEE_PAID, FEE_DUE, FEE_REVERSED = "Paid", "Payment due", "Reversed"
+FEE_STATUSES = [FEE_PAID, FEE_DUE, FEE_REVERSED]
+
+
+def parse_bank_accounts(text):
+    """KU_BANK_ACCOUNTS=Bank|Branch|Account name|Account number;Bank|Branch|..."""
+    accounts = []
+    for item in text.split(";"):
+        parts = [p.strip() for p in item.split("|")]
+        if len(parts) == 4 and all(parts):
+            accounts.append(dict(zip(("bank", "branch", "name", "number"), parts)))
+    return accounts
+
+
+# University bank accounts students pay into. The default is a clearly fake example:
+# put the real accounts in .env before anyone pays real money.
+BANK_ACCOUNTS = parse_bank_accounts(os.environ.get("KU_BANK_ACCOUNTS", ""))
+BANK_ACCOUNTS_ARE_EXAMPLE = not BANK_ACCOUNTS
+if BANK_ACCOUNTS_ARE_EXAMPLE:
+    BANK_ACCOUNTS = parse_bank_accounts("Example Bank|Example branch|Kenyatta University|0000000000")
+
+# Staff roles: what each kind of staff login can do.
+STAFF_ROLES = {
+    "admin": "Administrator: applications, fee accounts and staff logins",
+    "registry": "Registry: review and process ID applications",
+    "finance": "Finance: load fee balances and confirm bank payments",
+}
+APPLICATION_ROLES = ("admin", "registry")
+FINANCE_ROLES = ("admin", "finance")
 
 app = Flask(__name__)
 app.config.update(
@@ -119,7 +147,8 @@ CREATE TABLE IF NOT EXISTS admins (
     username      TEXT UNIQUE NOT NULL,
     full_name     TEXT NOT NULL,
     password_hash TEXT NOT NULL,
-    created_at    TEXT NOT NULL
+    created_at    TEXT NOT NULL,
+    role          TEXT NOT NULL DEFAULT 'admin'   -- admin, registry or finance
 );
 CREATE TABLE IF NOT EXISTS status_history (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -130,6 +159,7 @@ CREATE TABLE IF NOT EXISTS status_history (
     changed_by     TEXT NOT NULL,
     changed_at     TEXT NOT NULL
 );
+-- Old M-Pesa payment records from earlier versions. No longer used; kept so old data isn't lost.
 CREATE TABLE IF NOT EXISTS payments (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
     application_id INTEGER NOT NULL REFERENCES applications(id),
@@ -169,15 +199,54 @@ CREATE TABLE IF NOT EXISTS email_verifications (
     expires_at  TEXT NOT NULL,
     used_at     TEXT
 );
+-- Fee balance per registration number, loaded and kept up to date by the finance office.
+-- balance > 0: the student owes the university.  balance < 0: the student has credit.
+CREATE TABLE IF NOT EXISTS fee_accounts (
+    reg_no        TEXT PRIMARY KEY,
+    student_name  TEXT,
+    balance       INTEGER NOT NULL DEFAULT 0,
+    updated_at    TEXT NOT NULL,
+    updated_by    TEXT NOT NULL
+);
+-- Every change to a fee balance, so finance can always see how a balance came about.
+CREATE TABLE IF NOT EXISTS fee_transactions (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    reg_no         TEXT NOT NULL,
+    kind           TEXT NOT NULL,      -- Statement upload, ID replacement fee, Fee reversal, Bank payment, Adjustment
+    amount         INTEGER NOT NULL,   -- change to the balance: + charge, - payment or credit
+    balance_after  INTEGER NOT NULL,
+    reference      TEXT,
+    application_id INTEGER,
+    created_by     TEXT NOT NULL,
+    created_at     TEXT NOT NULL
+);
+-- "I've paid" notices: a student reports a bank payment; finance confirms it against the bank statement.
+CREATE TABLE IF NOT EXISTS payment_notices (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    application_id INTEGER NOT NULL REFERENCES applications(id),
+    reg_no         TEXT NOT NULL,
+    bank           TEXT NOT NULL,
+    reference      TEXT NOT NULL,
+    amount         INTEGER NOT NULL,
+    paid_on        TEXT NOT NULL,
+    status         TEXT NOT NULL DEFAULT 'Pending',   -- Pending, Confirmed, Rejected
+    note           TEXT,
+    created_at     TEXT NOT NULL,
+    reviewed_by    TEXT,
+    reviewed_at    TEXT
+);
 """
 
 RESET_LINK_LIFETIME = timedelta(hours=1)
 RESET_EMAIL_COOLDOWN = timedelta(minutes=2)  # stops someone flooding a student's inbox
 
-# Latest payment for each application (a student may resubmit after a rejection).
-LATEST_PAYMENT = """
-    (SELECT {col} FROM payments p WHERE p.application_id = a.id ORDER BY p.id DESC LIMIT 1)
+# Latest "I've paid" notice for each application (a student may report again after a rejection).
+LATEST_NOTICE = """
+    (SELECT {col} FROM payment_notices n WHERE n.application_id = a.id ORDER BY n.id DESC LIMIT 1)
 """
+APP_FEE_COLUMNS = (", " + LATEST_NOTICE.format(col="status") + " AS notice_status, "
+                   + LATEST_NOTICE.format(col="note") + " AS notice_note, "
+                   + "(SELECT balance FROM fee_accounts f WHERE f.reg_no = s.reg_no) AS fee_balance")
 
 
 def get_db():
@@ -202,8 +271,22 @@ def init_db():
         for col in ("admin_note", "updated_at"):
             if col not in cols:
                 db.execute(f"ALTER TABLE applications ADD COLUMN {col} TEXT")
+        for col, kind in (("fee_status", "TEXT"), ("fee_charged", "INTEGER"), ("fee_outstanding", "INTEGER")):
+            if col not in cols:
+                db.execute(f"ALTER TABLE applications ADD COLUMN {col} {kind}")
+        # Applications from the M-Pesa version: a verified M-Pesa payment counts as paid;
+        # any other open application still owes the fee (finance can record a bank payment).
+        db.execute(
+            "UPDATE applications SET fee_status = ?, fee_charged = ?, fee_outstanding = 0 WHERE fee_status IS NULL"
+            " AND EXISTS (SELECT 1 FROM payments p WHERE p.application_id = applications.id AND p.status = 'Verified')",
+            (FEE_PAID, REPLACEMENT_FEE))
+        db.execute(
+            "UPDATE applications SET fee_status = ?, fee_charged = ?, fee_outstanding = ? WHERE fee_status IS NULL"
+            " AND status NOT IN (?, ?)", (FEE_DUE, REPLACEMENT_FEE, REPLACEMENT_FEE, *CLOSED_STATUSES))
         if "email_verified_at" not in {r[1] for r in db.execute("PRAGMA table_info(students)")}:
             db.execute("ALTER TABLE students ADD COLUMN email_verified_at TEXT")
+        if "role" not in {r[1] for r in db.execute("PRAGMA table_info(admins)")}:
+            db.execute("ALTER TABLE admins ADD COLUMN role TEXT NOT NULL DEFAULT 'admin'")
 
 
 # ---------------------------------------------------------------- helpers
@@ -217,14 +300,33 @@ def login_required(view):
     return wrapped
 
 
-def admin_required(view):
-    @wraps(view)
-    def wrapped(*args, **kwargs):
-        if "admin_id" not in session:
-            flash("Please log in as staff first.", "error")
-            return redirect(url_for("admin_login"))
-        return view(*args, **kwargs)
-    return wrapped
+def load_staff_role():
+    """Look up the logged-in staff member's role (it can change, or the account can be removed)."""
+    row = get_db().execute("SELECT role FROM admins WHERE id = ?", (session["admin_id"],)).fetchone()
+    session["staff_role"] = row["role"] if row else None
+    return session["staff_role"]
+
+
+def staff_required(*roles):
+    """Allow only logged-in staff whose role is in `roles`."""
+    def decorator(view):
+        @wraps(view)
+        def wrapped(*args, **kwargs):
+            if "admin_id" in session and not load_staff_role():
+                session.clear()  # the staff login was removed
+            if "admin_id" not in session:
+                flash("Please log in as staff first.", "error")
+                return redirect(url_for("admin_login"))
+            if session.get("staff_role") not in roles:
+                flash("Your staff account doesn't have access to that page.", "error")
+                return redirect(url_for("staff_home"))
+            return view(*args, **kwargs)
+        return wrapped
+    return decorator
+
+
+admin_required = staff_required(*APPLICATION_ROLES)   # registry work: applications
+finance_required = staff_required(*FINANCE_ROLES)     # finance work: fee accounts
 
 
 def current_student():
@@ -339,31 +441,118 @@ def start_verification(student):
     return redirect(url_for("verify_email"))
 
 
-def parse_payment(form, default_phone):
-    """Validate the M-Pesa fields of a form. Returns (code, amount, phone, errors)."""
-    code = form.get("mpesa_code", "").strip().upper()
-    phone = normalize_phone(form.get("mpesa_phone", "").strip() or default_phone)
-    errors = []
-    try:
-        amount = int(form.get("amount", "").replace(",", "").strip())
-    except ValueError:
-        amount = 0
-    if not MPESA_CODE_PATTERN.match(code):
-        errors.append("Enter the 10-character M-Pesa transaction code from your SMS, e.g. QJK3L9X2PA.")
-    elif get_db().execute("SELECT 1 FROM payments WHERE mpesa_code = ?", (code,)).fetchone():
-        errors.append("That M-Pesa code has already been used.")
-    if amount < REPLACEMENT_FEE:
-        errors.append(f"The replacement fee is KES {REPLACEMENT_FEE:,}. Enter the amount you paid.")
-    if not valid_phone(phone):
-        errors.append("Enter the Kenyan mobile number you paid from, e.g. 0712345678.")
-    return code, amount, phone, errors
+# ---------------------------------------------------------------- fee accounts
+def parse_amount(text):
+    """'1,500' -> 1500, '-2000' -> -2000, '(2,000)' -> -2000 (accounting style). None if invalid."""
+    text = (text or "").strip().replace(",", "").replace("KES", "").replace("Ksh", "").strip()
+    negative = text.startswith("(") and text.endswith(")")
+    text = text.strip("()").strip()
+    if not re.fullmatch(r"-?\d+(\.\d{1,2})?", text):
+        return None
+    value = round(float(text))
+    return -value if negative else value
 
 
-def add_payment(app_id, code, amount, phone):
-    get_db().execute(
-        "INSERT INTO payments (application_id, mpesa_code, amount, phone, submitted_at)"
-        " VALUES (?, ?, ?, ?, ?)", (app_id, code, amount, phone, now()),
+def fee_account(reg_no):
+    return get_db().execute("SELECT * FROM fee_accounts WHERE reg_no = ?", (reg_no,)).fetchone()
+
+
+def post_fee(reg_no, amount, kind, by, reference=None, app_id=None):
+    """Change a fee balance and record why. amount > 0 charges the student, < 0 credits them.
+
+    Returns the new balance. The caller commits."""
+    db = get_db()
+    balance = db.execute("SELECT balance FROM fee_accounts WHERE reg_no = ?", (reg_no,)).fetchone()["balance"] + amount
+    db.execute("UPDATE fee_accounts SET balance = ?, updated_at = ?, updated_by = ? WHERE reg_no = ?",
+               (balance, now(), by, reg_no))
+    db.execute(
+        "INSERT INTO fee_transactions (reg_no, kind, amount, balance_after, reference, application_id, created_by, created_at)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (reg_no, kind, amount, balance, reference, app_id, by, now()),
     )
+    return balance
+
+
+def set_fee_balance(reg_no, new_balance, kind, by, name=None, reference=None):
+    """Create the account if needed and set its balance (e.g. from the finance office's statement).
+
+    Returns (created, change)."""
+    db = get_db()
+    account = fee_account(reg_no)
+    created = account is None
+    if created:
+        db.execute("INSERT INTO fee_accounts (reg_no, student_name, balance, updated_at, updated_by)"
+                   " VALUES (?, ?, 0, ?, ?)", (reg_no, name, now(), by))
+        old = 0
+    else:
+        old = account["balance"]
+        if name:
+            db.execute("UPDATE fee_accounts SET student_name = ? WHERE reg_no = ?", (name, reg_no))
+    change = new_balance - old
+    if change or created:
+        post_fee(reg_no, change, kind, by, reference)
+    return created, change
+
+
+def fee_preview(balance):
+    """What applying would do to a fee account: (credit_used, to_pay, balance_after).
+
+    Credit (a negative balance) pays the fee first. Whatever it doesn't cover is added to the
+    balance and must be paid; only the ID fee is demanded, not any older arrears."""
+    credit_used = min(REPLACEMENT_FEE, max(0, -balance))
+    return credit_used, REPLACEMENT_FEE - credit_used, balance + REPLACEMENT_FEE
+
+
+def due_application(reg_no):
+    """The student's open application that still owes its fee, or None."""
+    return get_db().execute(
+        "SELECT a.* FROM applications a JOIN students s ON s.id = a.student_id"
+        " WHERE s.reg_no = ? AND a.fee_status = ? AND a.status NOT IN (?, ?) ORDER BY a.id LIMIT 1",
+        (reg_no, FEE_DUE, *CLOSED_STATUSES),
+    ).fetchone()
+
+
+def settle_fees(reg_no, by, paid=0):
+    """Apply a payment of `paid` to the open application's fee, and mark it paid once covered.
+
+    The fee also counts as paid if the fee account is no longer in debt (the balance, which
+    includes the fee, is zero or credit). Commits. Returns (application, cleared) or (None, False)."""
+    application = due_application(reg_no)
+    if not application:
+        get_db().commit()
+        return None, False
+    db = get_db()
+    outstanding = max(0, application["fee_outstanding"] - max(paid, 0))
+    account = fee_account(reg_no)
+    if account and account["balance"] <= 0:
+        outstanding = 0
+    cleared = outstanding == 0
+    db.execute("UPDATE applications SET fee_outstanding = ?, fee_status = ?, updated_at = ? WHERE id = ?",
+               (outstanding, FEE_PAID if cleared else FEE_DUE, now(), application["id"]))
+    if cleared:
+        log_history(application["id"], None, "Fee paid", by,
+                    f"Fee account balance KES {account['balance']:,}" if account else None)
+    db.commit()
+    return db.execute("SELECT * FROM applications WHERE id = ?", (application["id"],)).fetchone(), cleared
+
+
+def payment_instructions(reg_no, to_pay):
+    lines = [f"Please pay KES {to_pay:,} into one of the university accounts below. "
+             f"Use your registration number {reg_no} as the payment reference:"]
+    lines += [f"  - {a['bank']}, {a['branch']} branch. Account name: {a['name']}. Account number: {a['number']}"
+              for a in BANK_ACCOUNTS]
+    lines.append("Then log in and click \"I've paid\" with the bank's transaction reference, "
+                 "so the finance office can match your payment.")
+    return "\n".join(lines)
+
+
+def describe_balance(balance):
+    if balance is None:
+        return "Not loaded yet"
+    if balance > 0:
+        return f"You owe KES {balance:,}"
+    if balance < 0:
+        return f"Credit of KES {-balance:,}"
+    return "KES 0 (fully paid)"
 
 
 def log_history(app_id, old_status, new_status, by, note=None):
@@ -409,7 +598,11 @@ def send_email(to, subject, body, app_id=None):
 @app.context_processor
 def template_globals():
     return {"reasons": REASONS, "statuses": STATUSES, "fee": REPLACEMENT_FEE,
-            "paybill": MPESA_PAYBILL}
+            "bank_accounts": BANK_ACCOUNTS, "bank_accounts_are_example": BANK_ACCOUNTS_ARE_EXAMPLE,
+            "staff_role": session.get("staff_role"), "describe_balance": describe_balance,
+            "FEE_PAID": FEE_PAID, "FEE_DUE": FEE_DUE, "FEE_REVERSED": FEE_REVERSED,
+            "can_apps": session.get("staff_role") in APPLICATION_ROLES,
+            "can_finance": session.get("staff_role") in FINANCE_ROLES}
 
 
 # ---------------------------------------------------------------- student routes
@@ -418,7 +611,7 @@ def index():
     if "student_id" in session:
         return redirect(url_for("dashboard"))
     if "admin_id" in session:
-        return redirect(url_for("admin_dashboard"))
+        return redirect(url_for("staff_home"))
     return render_template("index.html")
 
 
@@ -655,44 +848,47 @@ def reset_password(token):
 @app.route("/dashboard")
 @login_required
 def dashboard():
+    student = current_student()
     apps = get_db().execute(
-        "SELECT a.*, " + LATEST_PAYMENT.format(col="status") + " AS payment_status, "
-        + LATEST_PAYMENT.format(col="note") + " AS payment_note"
-        " FROM applications a WHERE a.student_id = ? ORDER BY a.id DESC",
-        (session["student_id"],),
+        "SELECT a.*" + APP_FEE_COLUMNS + " FROM applications a JOIN students s ON s.id = a.student_id"
+        " WHERE a.student_id = ? ORDER BY a.id DESC", (session["student_id"],),
     ).fetchall()
-    return render_template("dashboard.html", student=current_student(), apps=apps)
+    return render_template("dashboard.html", student=student, apps=apps,
+                           account=fee_account(student["reg_no"]), today=datetime.now().date().isoformat())
 
 
 @app.route("/apply", methods=["GET", "POST"])
 @login_required
 def apply():
     db = get_db()
+    student = current_student()
     open_app = db.execute(
         "SELECT reference FROM applications WHERE student_id = ? AND status NOT IN (?, ?)",
-        (session["student_id"], *CLOSED_STATUSES),
+        (student["id"], *CLOSED_STATUSES),
     ).fetchone()
     if open_app:
         flash(f"You already have an application in progress ({open_app['reference']}).", "error")
         return redirect(url_for("dashboard"))
+    account = fee_account(student["reg_no"])
 
     if request.method == "POST":
         reason = request.form.get("reason", "")
         description = request.form.get("description", "").strip()
         errors = []
+        if not account:
+            errors.append("Your fee account hasn't been loaded by the finance office yet, so the fee "
+                          "can't be charged. Please try again later or contact the finance office.")
         if reason not in REASONS:
             errors.append("Choose a reason for replacement.")
-        student = current_student()
-        code, amount, pay_phone, pay_errors = parse_payment(request.form, student["phone"])
-        errors += pay_errors
         photo = None
-        try:
-            photo = save_upload(request.files.get("photo"), PHOTO_EXTENSIONS)
-        except ValueError as e:
-            errors.append(str(e))
-        else:
-            if not photo:
-                errors.append("A passport photo is required.")
+        if not errors:
+            try:
+                photo = save_upload(request.files.get("photo"), PHOTO_EXTENSIONS)
+            except ValueError as e:
+                errors.append(str(e))
+            else:
+                if not photo:
+                    errors.append("A passport photo is required.")
 
         if errors:
             if photo:  # don't leave orphaned files
@@ -700,54 +896,104 @@ def apply():
             for e in errors:
                 flash(e, "error")
         else:
+            credit_used, to_pay, _ = fee_preview(account["balance"])
+            fee_status = FEE_PAID if to_pay == 0 else FEE_DUE
             reference = f"KU-IDR-{datetime.now():%Y%m%d}-{uuid.uuid4().hex[:6].upper()}"
             cur = db.execute(
-                "INSERT INTO applications (student_id, reference, reason, description,"
-                " photo_file, submitted_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (session["student_id"], reference, reason, description, photo, now(), now()),
+                "INSERT INTO applications (student_id, reference, reason, description, photo_file,"
+                " submitted_at, updated_at, fee_status, fee_charged, fee_outstanding)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (student["id"], reference, reason, description, photo, now(), now(),
+                 fee_status, REPLACEMENT_FEE, to_pay),
             )
-            add_payment(cur.lastrowid, code, amount, pay_phone)
+            balance = post_fee(student["reg_no"], REPLACEMENT_FEE, "ID replacement fee", student["reg_no"],
+                               reference, cur.lastrowid)
             log_history(cur.lastrowid, None, "Submitted", student["reg_no"],
-                        f"M-Pesa {code}, KES {amount:,}")
+                        f"Fee KES {REPLACEMENT_FEE:,} charged to fee account; balance now KES {balance:,}")
+            if fee_status == FEE_PAID:
+                log_history(cur.lastrowid, None, "Fee paid", student["reg_no"],
+                            f"Paid from fee account credit of KES {credit_used:,}")
             db.commit()
-            notify(cur.lastrowid, "Submitted", mpesa_code=code)
-            flash(f"Application submitted. Your reference number is {reference}. "
-                  "Staff will verify your M-Pesa payment.", "success")
+            if fee_status == FEE_PAID:
+                fee_text = (f"The KES {REPLACEMENT_FEE:,} fee was paid from the credit on your fee account. "
+                            f"Your fee balance is now {describe_balance(balance)[0].lower()}{describe_balance(balance)[1:]}. "
+                            "Your application will now be reviewed by the registry.")
+                flash(f"Application submitted. Your reference number is {reference}. The fee was paid "
+                      "from your fee account credit.", "success")
+            else:
+                fee_text = (f"The KES {REPLACEMENT_FEE:,} replacement fee has been added to your fee account"
+                            + (f" (KES {credit_used:,} was taken from your credit)" if credit_used else "")
+                            + ".\n\n" + payment_instructions(student["reg_no"], to_pay)
+                            + "\n\nThe registry will review your application once the fee is paid.")
+                flash(f"Application submitted. Your reference number is {reference}. Please pay "
+                      f"KES {to_pay:,} into a university bank account, then click \"I've paid\".", "success")
+            notify(cur.lastrowid, "Submitted", fee_text=fee_text)
             return redirect(url_for("dashboard"))
 
-    return render_template("apply.html", student=current_student())
+    preview = fee_preview(account["balance"]) if account else None
+    return render_template("apply.html", student=student, account=account, preview=preview)
+
+
+def check_bank_reference(text):
+    return re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 /\-]{3,29}", text or "") is not None
 
 
 @app.route("/applications/<int:app_id>/payment", methods=["GET", "POST"])
 @login_required
-def submit_payment(app_id):
-    """Let a student add a payment, or resubmit one that staff rejected."""
+def report_payment(app_id):
+    """The student tells the finance office about a bank payment, so it can be matched to the statement."""
+    if request.method == "GET":
+        return redirect(url_for("dashboard") + "#pay")
     db = get_db()
+    student = current_student()
     application = db.execute(
-        "SELECT a.*, " + LATEST_PAYMENT.format(col="status") + " AS payment_status, "
-        + LATEST_PAYMENT.format(col="note") + " AS payment_note"
-        " FROM applications a WHERE a.id = ? AND a.student_id = ?",
-        (app_id, session["student_id"]),
+        "SELECT a.*" + APP_FEE_COLUMNS + " FROM applications a JOIN students s ON s.id = a.student_id"
+        " WHERE a.id = ? AND a.student_id = ?", (app_id, student["id"]),
     ).fetchone()
     if not application:
         abort(404)
-    if application["status"] in CLOSED_STATUSES or application["payment_status"] in ("Pending", "Verified"):
-        flash("This application doesn't need a new payment.", "error")
+    if (application["status"] in CLOSED_STATUSES or application["fee_status"] != FEE_DUE
+            or application["notice_status"] == "Pending"):
+        flash("This application doesn't need a payment report right now.", "error")
         return redirect(url_for("dashboard"))
 
-    student = current_student()
-    if request.method == "POST":
-        code, amount, phone, errors = parse_payment(request.form, student["phone"])
-        if errors:
-            for e in errors:
-                flash(e, "error")
-        else:
-            add_payment(app_id, code, amount, phone)
-            log_history(app_id, None, "Payment submitted", student["reg_no"], f"M-Pesa {code}, KES {amount:,}")
-            db.commit()
-            flash("Payment submitted. Staff will verify it shortly.", "success")
-            return redirect(url_for("dashboard"))
-    return render_template("payment.html", a=application, student=student)
+    f = request.form
+    bank = f.get("bank", "").strip()
+    bank_ref = f.get("reference", "").strip().upper()
+    amount = parse_amount(f.get("amount"))
+    paid_on = f.get("paid_on", "").strip()
+    errors = []
+    if bank not in [a["bank"] for a in BANK_ACCOUNTS]:
+        errors.append("Choose the bank you paid into.")
+    if not check_bank_reference(bank_ref):
+        errors.append("Enter the transaction reference printed on your bank slip or SMS (4 to 30 letters and numbers).")
+    elif db.execute("SELECT 1 FROM payment_notices WHERE bank = ? AND reference = ? AND status != 'Rejected'",
+                    (bank, bank_ref)).fetchone():
+        errors.append("That bank reference has already been reported.")
+    if not amount or amount <= 0:
+        errors.append("Enter the amount you paid in KES.")
+    try:
+        day = datetime.strptime(paid_on, "%Y-%m-%d").date()
+        if day > datetime.now().date():
+            errors.append("The payment date can't be in the future.")
+        elif day < datetime.fromisoformat(application["submitted_at"]).date() - timedelta(days=30):
+            errors.append("That payment is too old to be for this application.")
+    except ValueError:
+        errors.append("Enter the date you paid.")
+    if errors:
+        for e in errors:
+            flash(e, "error")
+        return redirect(url_for("dashboard") + "#pay")
+
+    db.execute(
+        "INSERT INTO payment_notices (application_id, reg_no, bank, reference, amount, paid_on, created_at)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?)", (app_id, student["reg_no"], bank, bank_ref, amount, paid_on, now()),
+    )
+    log_history(app_id, None, "Payment reported", student["reg_no"], f"{bank} {bank_ref}, KES {amount:,}")
+    db.commit()
+    flash("Thanks. The finance office will check your payment against the bank statement and update "
+          "your fee account.", "success")
+    return redirect(url_for("dashboard"))
 
 
 @app.route("/uploads/<name>")
@@ -768,7 +1014,7 @@ def uploaded_file(name):
     return send_from_directory(UPLOAD_FOLDER, name)
 
 
-# ---------------------------------------------------------------- admin routes
+# ---------------------------------------------------------------- staff routes
 @app.route("/admin/login", methods=["GET", "POST"])
 def admin_login():
     if request.method == "POST":
@@ -777,9 +1023,21 @@ def admin_login():
         if admin and check_password_hash(admin["password_hash"], request.form.get("password", "")):
             session.clear()
             session["admin_id"] = admin["id"]
-            return redirect(url_for("admin_dashboard"))
+            session["staff_role"] = admin["role"]
+            return redirect(url_for("staff_home"))
         flash("Wrong username or password.", "error")
     return render_template("admin/login.html")
+
+
+@app.route("/staff")
+def staff_home():
+    """Send each staff member to the right place for their role."""
+    if "admin_id" not in session or not load_staff_role():
+        session.clear()
+        return redirect(url_for("admin_login"))
+    if session["staff_role"] == "finance":
+        return redirect(url_for("finance_dashboard"))
+    return redirect(url_for("admin_dashboard"))
 
 
 @app.route("/admin")
@@ -787,19 +1045,18 @@ def admin_login():
 def admin_dashboard():
     db = get_db()
     status = request.args.get("status", "")
-    payment = request.args.get("payment", "")
+    fee = request.args.get("fee", "")
     q = request.args.get("q", "").strip()
 
-    pay_status = LATEST_PAYMENT.format(col="status")
-    sql = ("SELECT a.*, s.reg_no, s.full_name, " + pay_status + " AS payment_status"
+    sql = ("SELECT a.*, s.reg_no, s.full_name" + APP_FEE_COLUMNS +
            " FROM applications a JOIN students s ON s.id = a.student_id WHERE 1=1")
     params = []
     if status in STATUSES:
         sql += " AND a.status = ?"
         params.append(status)
-    if payment in PAYMENT_STATUSES:
-        sql += " AND " + pay_status + " = ?"
-        params.append(payment)
+    if fee in FEE_STATUSES:
+        sql += " AND a.fee_status = ?"
+        params.append(fee)
     if q:
         sql += " AND (s.reg_no LIKE ? OR s.full_name LIKE ? OR a.reference LIKE ?)"
         params += [f"%{q}%"] * 3
@@ -810,62 +1067,34 @@ def admin_dashboard():
     counts = {s: 0 for s in STATUSES}
     for row in db.execute("SELECT status, COUNT(*) n FROM applications GROUP BY status"):
         counts[row["status"]] = row["n"]
-    pending_payments = db.execute(
-        "SELECT COUNT(*) FROM applications a WHERE " + pay_status + " = 'Pending'"
-    ).fetchone()[0]
-    fees_verified = db.execute(
-        "SELECT COALESCE(SUM(amount), 0) FROM payments WHERE status = 'Verified'"
-    ).fetchone()[0]
+    fees_due = db.execute("SELECT COUNT(*) FROM applications WHERE fee_status = ? AND status NOT IN (?, ?)",
+                          (FEE_DUE, *CLOSED_STATUSES)).fetchone()[0]
+    ready = db.execute("SELECT COUNT(*) FROM applications WHERE fee_status = ? AND status = 'Submitted'",
+                       (FEE_PAID,)).fetchone()[0]
 
     return render_template("admin/dashboard.html", admin=current_admin(), apps=apps,
-                           counts=counts, status=status, payment=payment, q=q,
-                           pending_payments=pending_payments, fees_verified=fees_verified)
+                           counts=counts, status=status, fee=fee, q=q,
+                           fees_due=fees_due, ready=ready, fee_statuses=FEE_STATUSES)
 
 
 @app.route("/admin/applications/<int:app_id>", methods=["GET", "POST"])
 @admin_required
 def admin_application(app_id):
     db = get_db()
-    application = db.execute(
-        "SELECT a.*, s.reg_no, s.full_name, s.email, s.phone FROM applications a"
-        " JOIN students s ON s.id = a.student_id WHERE a.id = ?", (app_id,)
-    ).fetchone()
+    query = ("SELECT a.*, s.reg_no, s.full_name, s.email, s.phone" + APP_FEE_COLUMNS +
+             " FROM applications a JOIN students s ON s.id = a.student_id WHERE a.id = ?")
+    application = db.execute(query, (app_id,)).fetchone()
     if not application:
         abort(404)
 
-    payments = db.execute(
-        "SELECT * FROM payments WHERE application_id = ? ORDER BY id DESC", (app_id,)
-    ).fetchall()
-    payment = payments[0] if payments else None
-
-    if request.method == "POST" and "payment_decision" in request.form:
-        decision = request.form["payment_decision"]
-        note = request.form.get("payment_note", "").strip()
-        if not payment or payment["status"] != "Pending" or decision not in ("Verified", "Rejected"):
-            flash("There is no pending payment to review.", "error")
-        elif decision == "Rejected" and not note:
-            flash("Give a reason so the student knows why the payment was rejected.", "error")
-        else:
-            admin = current_admin()
-            db.execute(
-                "UPDATE payments SET status = ?, note = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ?",
-                (decision, note or None, admin["username"], now(), payment["id"]),
-            )
-            db.execute("UPDATE applications SET updated_at = ? WHERE id = ?", (now(), app_id))
-            log_history(app_id, None, f"Payment {decision.lower()}", admin["username"],
-                        f"M-Pesa {payment['mpesa_code']}" + (f": {note}" if note else ""))
-            db.commit()
-            notify(app_id, f"Payment {decision.lower()}", mpesa_code=payment["mpesa_code"], note=note)
-            flash(f"Payment {payment['mpesa_code']} marked as {decision}. The student has been emailed.", "success")
-            return redirect(url_for("admin_application", app_id=app_id))
-
-    elif request.method == "POST":
+    if request.method == "POST":
         new_status = request.form.get("status", "")
         note = request.form.get("note", "").strip()
         if new_status not in TRANSITIONS[application["status"]]:
             flash(f"Can't move an application from {application['status']} to {new_status}.", "error")
-        elif new_status == "Approved" and (not payment or payment["status"] != "Verified"):
-            flash("Verify the M-Pesa payment before approving this application.", "error")
+        elif new_status == "Approved" and application["fee_status"] != FEE_PAID:
+            flash("The replacement fee hasn't been paid yet. The finance office marks it paid once the "
+                  "money reaches the university account.", "error")
         elif new_status == "Rejected" and not note:
             flash("Give a reason so the student knows why it was rejected.", "error")
         else:
@@ -876,8 +1105,20 @@ def admin_application(app_id):
                 (new_status, note, now(), app_id),
             )
             log_history(app_id, application["status"], new_status, admin["username"], note or None)
+            fee_text = ""
+            if new_status == "Rejected" and application["fee_status"] in (FEE_DUE, FEE_PAID) \
+                    and application["fee_charged"] and fee_account(application["reg_no"]):
+                # Take the fee back off the student's account; anything they paid stays as credit.
+                balance = post_fee(application["reg_no"], -application["fee_charged"], "Fee reversal",
+                                   admin["username"], application["reference"], app_id)
+                db.execute("UPDATE applications SET fee_status = ?, fee_outstanding = 0 WHERE id = ?",
+                           (FEE_REVERSED, app_id))
+                log_history(app_id, None, "Fee reversed", admin["username"],
+                            f"KES {application['fee_charged']:,} credited back; balance now KES {balance:,}")
+                fee_text = (f"The KES {application['fee_charged']:,} replacement fee has been taken off your "
+                            f"fee account. Your fee balance is now {describe_balance(balance)}.\n\n")
             db.commit()
-            notify(app_id, new_status, note=note)
+            notify(app_id, new_status, note=note, fee_text=fee_text)
             flash(f"{application['reference']} marked as {new_status}. The student has been emailed.", "success")
             return redirect(url_for("admin_application", app_id=app_id))
 
@@ -887,18 +1128,283 @@ def admin_application(app_id):
     emails = db.execute(
         "SELECT * FROM notifications WHERE application_id = ? ORDER BY id DESC", (app_id,)
     ).fetchall()
+    notices = db.execute(
+        "SELECT * FROM payment_notices WHERE application_id = ? ORDER BY id DESC", (app_id,)
+    ).fetchall()
+    legacy_payments = db.execute(
+        "SELECT * FROM payments WHERE application_id = ? ORDER BY id DESC", (app_id,)
+    ).fetchall()
     return render_template("admin/application.html", a=application, history=history,
-                           payments=payments, payment=payment, emails=emails,
+                           notices=notices, legacy_payments=legacy_payments, emails=emails,
                            next_statuses=TRANSITIONS[application["status"]])
+
+
+@app.route("/admin/staff", methods=["GET", "POST"])
+@staff_required("admin")
+def manage_staff():
+    db = get_db()
+    me = current_admin()
+    if request.method == "POST":
+        action = request.form.get("action")
+        if action == "remove":
+            staff_id = request.form.get("staff_id", type=int)
+            if staff_id == me["id"]:
+                flash("You can't remove your own login.", "error")
+            else:
+                row = db.execute("SELECT username FROM admins WHERE id = ?", (staff_id,)).fetchone()
+                if row:
+                    db.execute("DELETE FROM admins WHERE id = ?", (staff_id,))
+                    db.commit()
+                    flash(f"Staff login '{row['username']}' removed.", "success")
+        else:
+            username = request.form.get("username", "").strip().lower()
+            full_name = request.form.get("full_name", "").strip()
+            role = request.form.get("role", "")
+            password = request.form.get("password", "")
+            errors = []
+            if not re.fullmatch(r"[a-z0-9._-]{3,30}", username):
+                errors.append("Username: 3 to 30 lowercase letters, numbers, dots, dashes or underscores.")
+            if len(full_name.split()) < 2:
+                errors.append("Enter the staff member's full name.")
+            if role not in STAFF_ROLES:
+                errors.append("Choose a role.")
+            if len(password) < 8:
+                errors.append("Password must be at least 8 characters.")
+            if not errors:
+                try:
+                    db.execute("INSERT INTO admins (username, full_name, password_hash, created_at, role)"
+                               " VALUES (?, ?, ?, ?, ?)",
+                               (username, full_name, generate_password_hash(password), now(), role))
+                    db.commit()
+                    flash(f"Staff login '{username}' created ({role}).", "success")
+                    return redirect(url_for("manage_staff"))
+                except sqlite3.IntegrityError:
+                    errors.append(f"The username '{username}' is already taken.")
+            for e in errors:
+                flash(e, "error")
+        return redirect(url_for("manage_staff"))
+    staff = db.execute("SELECT id, username, full_name, role, created_at FROM admins ORDER BY role, username").fetchall()
+    return render_template("admin/staff.html", admin=me, staff=staff, roles=STAFF_ROLES)
+
+
+# ---------------------------------------------------------------- finance routes
+@app.route("/finance")
+@finance_required
+def finance_dashboard():
+    db = get_db()
+    q = request.args.get("q", "").strip().upper()
+    stats = db.execute(
+        "SELECT COUNT(*) accounts, COALESCE(SUM(CASE WHEN balance > 0 THEN balance END), 0) owed,"
+        " COALESCE(-SUM(CASE WHEN balance < 0 THEN balance END), 0) credit FROM fee_accounts"
+    ).fetchone()
+    fees_due = db.execute("SELECT COUNT(*), COALESCE(SUM(fee_outstanding), 0) FROM applications"
+                          " WHERE fee_status = ? AND status NOT IN (?, ?)", (FEE_DUE, *CLOSED_STATUSES)).fetchone()
+    notices = db.execute(
+        "SELECT n.*, a.reference AS app_reference, a.fee_outstanding, a.status AS app_status, s.full_name,"
+        " (SELECT balance FROM fee_accounts f WHERE f.reg_no = n.reg_no) AS balance"
+        " FROM payment_notices n JOIN applications a ON a.id = n.application_id"
+        " JOIN students s ON s.id = a.student_id WHERE n.status = 'Pending' ORDER BY n.id"
+    ).fetchall()
+    sql = ("SELECT f.*, COALESCE(f.student_name, s.full_name) AS name FROM fee_accounts f"
+           " LEFT JOIN students s ON s.reg_no = f.reg_no")
+    params = []
+    if q:
+        sql += " WHERE f.reg_no LIKE ? OR UPPER(COALESCE(f.student_name, s.full_name, '')) LIKE ?"
+        params = [f"%{q}%"] * 2
+    accounts = db.execute(sql + " ORDER BY f.updated_at DESC LIMIT 50", params).fetchall()
+    # Students who are registered but whose fee account hasn't been loaded yet (they can't apply).
+    missing = db.execute("SELECT reg_no, full_name FROM students WHERE reg_no NOT IN"
+                         " (SELECT reg_no FROM fee_accounts) ORDER BY id DESC LIMIT 20").fetchall()
+    return render_template("finance/dashboard.html", admin=current_admin(), stats=stats, fees_due=fees_due,
+                           notices=notices, accounts=accounts, missing=missing, q=q)
+
+
+@app.route("/finance/notices/<int:notice_id>", methods=["POST"])
+@finance_required
+def review_notice(notice_id):
+    db = get_db()
+    notice = db.execute("SELECT * FROM payment_notices WHERE id = ?", (notice_id,)).fetchone()
+    if not notice or notice["status"] != "Pending":
+        flash("That payment report has already been dealt with.", "error")
+        return redirect(url_for("finance_dashboard"))
+    by = current_admin()["username"]
+    decision = request.form.get("decision")
+    note = request.form.get("note", "").strip()
+    bank_reference = f"{notice['bank']} {notice['reference']}"
+
+    if decision == "reject":
+        if not note:
+            flash("Give a reason so the student knows why the payment couldn't be matched.", "error")
+            return redirect(url_for("finance_dashboard"))
+        db.execute("UPDATE payment_notices SET status = 'Rejected', note = ?, reviewed_by = ?, reviewed_at = ?"
+                   " WHERE id = ?", (note, by, now(), notice_id))
+        log_history(notice["application_id"], None, "Payment not matched", by, f"{bank_reference}: {note}")
+        db.commit()
+        notify(notice["application_id"], "Payment notice rejected", bank_reference=notice["reference"], note=note)
+        flash(f"Payment report {notice['reference']} rejected. The student has been emailed.", "success")
+        return redirect(url_for("finance_dashboard"))
+
+    amount = parse_amount(request.form.get("amount") or str(notice["amount"]))
+    if not amount or amount <= 0:
+        flash("Enter the amount that reached the bank account.", "error")
+        return redirect(url_for("finance_dashboard"))
+    if not fee_account(notice["reg_no"]):
+        set_fee_balance(notice["reg_no"], 0, "Account opened", by)
+    db.execute("UPDATE payment_notices SET status = 'Confirmed', amount = ?, note = ?, reviewed_by = ?,"
+               " reviewed_at = ? WHERE id = ?", (amount, note or None, by, now(), notice_id))
+    balance = post_fee(notice["reg_no"], -amount, "Bank payment", by, bank_reference, notice["application_id"])
+    log_history(notice["application_id"], None, "Payment confirmed", by, f"{bank_reference}, KES {amount:,}")
+    announce_payment(notice["reg_no"], amount, balance, by)
+    flash(f"KES {amount:,} credited to {notice['reg_no']}. Balance now KES {balance:,}.", "success")
+    return redirect(url_for("finance_dashboard"))
+
+
+def announce_payment(reg_no, amount, balance, by):
+    """After a payment is credited: settle the open application's fee and email the student."""
+    application, cleared = settle_fees(reg_no, by, paid=amount)
+    if not application:
+        return
+    if cleared:
+        notify(application["id"], "Fee paid", balance_text=describe_balance(balance))
+    else:
+        notify(application["id"], "Payment received", amount=f"{amount:,}",
+               outstanding=f"{application['fee_outstanding']:,}",
+               fee_text=payment_instructions(reg_no, application["fee_outstanding"]))
+
+
+@app.route("/finance/accounts/<path:reg_no>", methods=["GET", "POST"])
+@finance_required
+def fee_account_detail(reg_no):
+    reg_no = reg_no.strip().upper()
+    db = get_db()
+    if request.method == "POST":
+        if not REG_NO_PATTERN.match(reg_no):
+            flash("That isn't a valid registration number.", "error")
+            return redirect(url_for("finance_dashboard"))
+        by = current_admin()["username"]
+        action = request.form.get("action")
+        amount = parse_amount(request.form.get("amount"))
+        reference = request.form.get("reference", "").strip()
+        account = fee_account(reg_no)
+        if amount is None:
+            flash("Enter an amount in KES, e.g. 1500 or -2000.", "error")
+        elif action == "set_balance":
+            created, change = set_fee_balance(reg_no, amount, "Balance set", by,
+                                              request.form.get("name", "").strip() or None, reference or None)
+            announce_payment(reg_no, 0, amount, by)
+            flash(("Fee account created" if created else "Balance updated") + f": KES {amount:,}.", "success")
+        elif not account:
+            flash("Load the student's fee balance first.", "error")
+        elif action == "payment":
+            if amount <= 0 or not reference:
+                flash("Enter the amount received and the bank transaction reference.", "error")
+            else:
+                balance = post_fee(reg_no, -amount, "Bank payment", by, reference)
+                announce_payment(reg_no, amount, balance, by)
+                flash(f"Bank payment of KES {amount:,} recorded. Balance now KES {balance:,}.", "success")
+        elif action == "adjust":
+            if amount == 0 or not reference:
+                flash("Enter a non-zero amount and the reason for the adjustment.", "error")
+            else:
+                balance = post_fee(reg_no, amount, "Adjustment", by, reference)
+                announce_payment(reg_no, 0, balance, by)
+                flash(f"Adjustment of KES {amount:,} recorded. Balance now KES {balance:,}.", "success")
+        return redirect(url_for("fee_account_detail", reg_no=reg_no))
+
+    account = fee_account(reg_no)
+    student = db.execute("SELECT * FROM students WHERE reg_no = ?", (reg_no,)).fetchone()
+    if not account and not student and not REG_NO_PATTERN.match(reg_no):
+        abort(404)
+    ledger = db.execute("SELECT * FROM fee_transactions WHERE reg_no = ? ORDER BY id DESC", (reg_no,)).fetchall()
+    apps = db.execute(
+        "SELECT a.* FROM applications a JOIN students s ON s.id = a.student_id WHERE s.reg_no = ? ORDER BY a.id DESC",
+        (reg_no,)).fetchall()
+    return render_template("finance/account.html", admin=current_admin(), reg_no=reg_no, account=account,
+                           student=student, ledger=ledger, apps=apps)
+
+
+@app.route("/finance/find")
+@finance_required
+def find_fee_account():
+    reg_no = request.args.get("reg_no", "").strip().upper()
+    if not REG_NO_PATTERN.match(reg_no):
+        flash("Enter a registration number like J31/1234/2022.", "error")
+        return redirect(url_for("finance_dashboard"))
+    return redirect(url_for("fee_account_detail", reg_no=reg_no))
+
+
+CSV_TEMPLATE = "reg_no,balance,name\nJ31/1234/2022,15000,Jane Wanjiku\nC27/5678/2023,-2500,Brian Otieno\n"
+
+
+@app.route("/finance/template.csv")
+@finance_required
+def fee_csv_template():
+    return Response(CSV_TEMPLATE, mimetype="text/csv",
+                    headers={"Content-Disposition": "attachment; filename=fee_balances_template.csv"})
+
+
+@app.route("/finance/upload", methods=["POST"])
+@finance_required
+def upload_fee_balances():
+    """Load balances exported from the university fee system: reg_no,balance[,name] per line."""
+    file = request.files.get("file")
+    if not file or not file.filename:
+        flash("Choose a CSV file to upload.", "error")
+        return redirect(url_for("finance_dashboard"))
+    try:
+        text = file.read().decode("utf-8-sig")
+    except UnicodeDecodeError:
+        flash("That file isn't a text CSV. In Excel use File > Save As > CSV UTF-8.", "error")
+        return redirect(url_for("finance_dashboard"))
+    add_unpaid = request.form.get("add_unpaid") == "1"
+    by = current_admin()["username"]
+    rows, errors = [], []
+    for line_no, row in enumerate(csv.reader(io.StringIO(text)), start=1):
+        if not row or not "".join(row).strip():
+            continue
+        reg_no = row[0].strip().upper()
+        if line_no == 1 and reg_no in ("REG_NO", "REG NO", "REGISTRATION NUMBER", "ADMISSION NUMBER"):
+            continue
+        balance = parse_amount(row[1]) if len(row) > 1 else None
+        if not REG_NO_PATTERN.match(reg_no):
+            errors.append(f"Line {line_no}: '{row[0].strip()}' isn't a registration number.")
+        elif balance is None:
+            errors.append(f"Line {line_no}: '{row[1].strip() if len(row) > 1 else ''}' isn't an amount.")
+        else:
+            rows.append((reg_no, balance, row[2].strip() if len(row) > 2 and row[2].strip() else None))
+    if errors:
+        for e in errors[:10]:
+            flash(e, "error")
+        if len(errors) > 10:
+            flash(f"...and {len(errors) - 10} more problems.", "error")
+        flash("Nothing was loaded. Fix the file and upload it again.", "error")
+        return redirect(url_for("finance_dashboard"))
+
+    created = changed = 0
+    reference = secure_filename(file.filename)[:60]
+    for reg_no, balance, name in rows:
+        if add_unpaid:
+            unpaid = due_application(reg_no)
+            balance += unpaid["fee_outstanding"] if unpaid else 0
+        was_created, change = set_fee_balance(reg_no, balance, "Statement upload", by, name, reference)
+        created += was_created
+        changed += bool(change) and not was_created
+        announce_payment(reg_no, 0, balance, by)
+    get_db().commit()
+    flash(f"Loaded {len(rows)} fee balance{'s' if len(rows) != 1 else ''}: {created} new account"
+          f"{'s' if created != 1 else ''}, {changed} changed, {len(rows) - created - changed} unchanged.", "success")
+    return redirect(url_for("finance_dashboard"))
 
 
 # ---------------------------------------------------------------- CLI
 @app.cli.command("create-admin")
 @click.option("--username", prompt=True)
 @click.option("--full-name", prompt="Full name")
+@click.option("--role", type=click.Choice(list(STAFF_ROLES)), default="admin", show_default=True,
+              help="admin (everything), registry (applications) or finance (fee accounts)")
 @click.password_option()
-def create_admin(username, full_name, password):
-    """Create a staff account that can review applications."""
+def create_admin(username, full_name, role, password):
+    """Create a staff login: admin, registry or finance."""
     init_db()
     username = username.strip().lower()
     if len(password) < 8:
@@ -906,12 +1412,12 @@ def create_admin(username, full_name, password):
     with sqlite3.connect(DATABASE) as db:
         try:
             db.execute(
-                "INSERT INTO admins (username, full_name, password_hash, created_at) VALUES (?, ?, ?, ?)",
-                (username, full_name.strip(), generate_password_hash(password), now()),
+                "INSERT INTO admins (username, full_name, password_hash, created_at, role) VALUES (?, ?, ?, ?, ?)",
+                (username, full_name.strip(), generate_password_hash(password), now(), role),
             )
         except sqlite3.IntegrityError:
-            raise click.ClickException(f"Admin '{username}' already exists.")
-    click.echo(f"Admin '{username}' created. Log in at http://127.0.0.1:5000/admin/login")
+            raise click.ClickException(f"Staff login '{username}' already exists.")
+    click.echo(f"Staff login '{username}' ({role}) created. Log in at http://127.0.0.1:5000/admin/login")
 
 
 @app.cli.command("reset-admin-password")

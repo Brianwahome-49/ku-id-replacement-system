@@ -28,21 +28,27 @@ MESSAGES = {
     "Submitted": (
         "Application received",
         "We have received your application for a replacement student ID.\n\n"
-        "Reference number: {reference}\n"
-        "M-Pesa code: {mpesa_code}\n\n"
-        "Staff will verify your payment and review your application. "
+        "Reference number: {reference}\n\n"
+        "{fee_text}\n\n"
         "We will email you when the status changes.",
     ),
-    "Payment verified": (
-        "Payment verified",
-        "Your M-Pesa payment {mpesa_code} has been verified. "
-        "Your application will now be reviewed.",
+    "Fee paid": (
+        "Replacement fee paid",
+        "The replacement fee for your application has been paid in full. "
+        "Your fee account balance is now {balance_text}.\n\n"
+        "Your application will now be reviewed by the registry.",
     ),
-    "Payment rejected": (
-        "Payment could not be verified",
-        "We could not verify your M-Pesa payment {mpesa_code}.\n\n"
+    "Payment received": (
+        "Payment received",
+        "The finance office has received KES {amount} for your replacement ID fee. "
+        "KES {outstanding} is still due.\n\n{fee_text}",
+    ),
+    "Payment notice rejected": (
+        "We couldn't match your payment",
+        "The finance office could not match the bank payment you reported "
+        "(reference {bank_reference}) to the university's bank statement.\n\n"
         "Reason: {note}\n\n"
-        "Please log in and submit a valid M-Pesa transaction code so we can continue with your application.",
+        "Please check the details and report the payment again, or contact the finance office.",
     ),
     "Approved": (
         "Application approved",
@@ -53,7 +59,7 @@ MESSAGES = {
         "Application not approved",
         "Unfortunately your application for a replacement student ID was not approved.\n\n"
         "Reason: {note}\n\n"
-        "You can log in and submit a new application.",
+        "{fee_text}You can log in and submit a new application.",
     ),
     "Printed": (
         "Your new student ID is ready",

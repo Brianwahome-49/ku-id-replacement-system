@@ -14,23 +14,29 @@ A Flask web app that lets students apply online for a replacement student ID.
 - Each application gets a reference number like `KU-IDR-20261208-A1B2C3`.
 - Dashboard listing the student's applications, status and any message from staff.
 
-### Staff (admin) side
-- Staff log in at `/admin/login` (there's a **Staff** link in the menu).
-- Dashboard with counts per status, filtering and search by reg no, name or reference.
-- Application page showing student details, and passport photo.
-- Workflow: **Submitted → Approved or Rejected → Printed → Collected** (an Approved application can still be rejected). A reason is required to reject; the student sees it on their dashboard.
-- Every status change is recorded in a history with who made it and when.
+### Staff logins and roles
+- Staff log in at `/admin/login` (there's a **Staff** link in the menu). Each login has a role:
+  - **registry**: reviews and processes applications;
+  - **finance**: the finance office, which loads fee balances and confirms bank payments;
+  - **admin**: everything, plus adding and removing staff logins at **Staff**.
+- Applications dashboard with counts per status, "Paid, ready to review" and "Waiting for fee payment", and search by reg no, name or reference.
+- Workflow: **Submitted → Approved or Rejected → Printed → Collected** (an Approved application can still be rejected). A reason is required to reject; the student sees it on their dashboard. An application can't be approved until its fee is paid.
+- Every change is recorded in a history with who made it and when.
 - Once an application is Rejected or Collected, the student can apply again.
 
-### M-Pesa payment tracking (manual)
-- The apply form shows Paybill instructions (account number = the student's reg no) and asks for the M-Pesa transaction code, amount and phone number.
-- Codes are checked for format (10 letters/digits) and can never be used twice. The amount must be at least the fee.
-- Staff check the code against the M-Pesa statement and mark it **Verified** or **Rejected** (with a reason). An application can't be approved until its payment is verified.
-- If a payment is rejected, the student submits a new code from their dashboard. Earlier payments stay on record.
-- The staff dashboard shows "Payments to verify" and the total fees verified.
+### Paying the fee through the university fee account (no M-Pesa)
+Each student has a fee balance, loaded by the finance office. **Positive means the student owes the university; negative means credit.**
+- **The finance office loads balances** by uploading a CSV exported from the university fee system (`reg_no,balance,name`; a template can be downloaded from the Fee accounts page), or by setting one student's balance by hand. A student whose balance hasn't been loaded can't apply yet.
+- **When a student applies**, the replacement fee is added to their fee account:
+  - **with credit** (negative balance), the fee is taken from the credit. If the credit covers it, the fee is paid at once and the application goes straight to the registry;
+  - **with a positive balance** (or not enough credit), the fee is added to what they owe and **only the ID fee is demanded** (not older arrears). The apply page shows the calculation before they submit.
+- **Paying:** the dashboard shows the university bank accounts (`KU_BANK_ACCOUNTS` in .env) and the amount due. After paying at the bank, the student clicks **I've paid** and enters the bank, transaction reference, amount and date.
+- **Finance confirms** each reported payment against the bank statement (entering the amount that actually arrived) or rejects it with a reason. Finance can also record a bank payment or an adjustment directly on a student's fee account. Once the payments cover the fee, or the account is no longer in debt, the fee is marked **Paid** and the student is emailed.
+- If the registry **rejects** an application, the fee is taken back off the fee account (anything the student paid stays as credit).
+- Every balance change is kept in a ledger on the fee account page: what changed, by whom, and the balance after.
 
 ### Email notifications
-Students are emailed when they apply, when their payment is verified or rejected, and when their application is approved, rejected, printed (ready for collection) or collected. Rejection emails include the reason staff gave. Each application's staff page lists the emails sent and whether they were delivered.
+Students are emailed when they apply (with what to pay and where), when the finance office confirms or can't match their payment, when the fee is paid, and when their application is approved, rejected, printed (ready for collection) or collected. Rejection emails include the reason staff gave. Each application's staff page lists the emails sent and whether they were delivered.
 
 Emails are sent in the background, so a slow or broken mail server never blocks staff. A failed email is shown as **Failed** with the error.
 
@@ -49,7 +55,8 @@ Images were resized; the credit line in the site footer must stay if these photo
 ## Settings (.env file)
 All settings live in the **.env** file in this folder (see `.env.example` for the full list). Restart the app after changing it.
 
-- `ID_REPLACEMENT_FEE`, `MPESA_PAYBILL`: **set the real fee and Paybill number** (the defaults, 1000 and 000000, are placeholders).
+- `ID_REPLACEMENT_FEE`: **set the real fee** (the default, 1000, is a placeholder).
+- `KU_BANK_ACCOUNTS`: **the university bank accounts students pay into**, as `Bank|Branch|Account name|Account number`, separated by `;` for more than one. Until it is set, the site shows an obviously fake example account and warns students not to pay into it.
 - `ID_COLLECTION_POINT`: where students collect their new ID; used in the "ready for collection" email.
 - `SECRET_KEY`: already filled with a random value. Keep it private.
 - `MAIL_SERVER` and the other `MAIL_` settings: the email account to send from. **While `MAIL_SERVER` is empty, emails are not sent**; they're saved as `.eml` files in the `outbox` folder (double-click one to open it in Outlook/Mail).
@@ -63,7 +70,7 @@ MAIL_PASSWORD=the 16-letter app password
 MAIL_FROM=KU ID Replacement <youraccount@gmail.com>
 ```
 
-**Creating a staff account:** double-click **create_admin.bat** and enter a username, full name and password (8+ characters). Or run `venv\Scripts\flask --app app create-admin`.
+**Creating a staff login:** log in as an admin and use the **Staff** page. Or double-click **create_admin.bat** and enter a role (admin, registry or finance), username, full name and password (8+ characters), or run `venv\Scripts\flask --app app create-admin --role finance`.
 
 ## Quick start
 Python 3.12 and Flask are already installed in `venv/`. Double-click **run.bat**: it starts the server and opens http://127.0.0.1:5000. Close the black window to stop the server.

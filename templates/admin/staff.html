@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}Staff logins{% endblock %}
+{% block content %}
+<section class="card wide">
+  <h1>Staff logins</h1>
+  <p class="muted">Each staff member gets their own login. The role decides what they can see.</p>
+  <ul class="plain-list">
+    {% for key, label in roles.items() %}<li><strong>{{ key }}</strong>: {{ label.split(': ', 1)[1] }}</li>{% endfor %}
+  </ul>
+
+  <div class="table-wrap"><table>
+    <thead><tr><th>Username</th><th>Name</th><th>Role</th><th>Created</th><th></th></tr></thead>
+    <tbody>
+      {% for s in staff %}
+        <tr>
+          <td>{{ s.username }}</td>
+          <td>{{ s.full_name }}</td>
+          <td><span class="status">{{ s.role }}</span></td>
+          <td>{{ s.created_at }}</td>
+          <td>
+            {% if s.id != admin.id %}
+              <form method="post" class="inline-form" onsubmit="return confirm('Remove the login {{ s.username }}?')">
+                <input type="hidden" name="action" value="remove">
+                <input type="hidden" name="staff_id" value="{{ s.id }}">
+                <button type="submit" class="danger small">Remove</button>
+              </form>
+            {% else %}<span class="muted">You</span>{% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+
+  <h2>Add a staff login</h2>
+  <form method="post" class="narrow-form">
+    <input type="hidden" name="action" value="create">
+    <label>Username<input name="username" required pattern="[a-z0-9._\-]{3,30}" placeholder="e.g. finance1"></label>
+    <label>Full name<input name="full_name" required></label>
+    <label>Role
+      <select name="role" required>
+        {% for key, label in roles.items() %}<option value="{{ key }}" {% if key == 'finance' %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Password (at least 8 characters)<input name="password" type="password" minlength="8" required autocomplete="new-password"></label>
+    <button type="submit">Create login</button>
+  </form>
+</section>
+{% endblock %}

@@ -6,15 +6,15 @@
   <p class="muted">Logged in as {{ admin.full_name }} ({{ admin.username }})</p>
 
   <div class="stats">
-    <a class="stat highlight {% if payment == 'Pending' %}active{% endif %}" href="{{ url_for('admin_dashboard', payment='Pending') }}">
-      <strong data-count="{{ pending_payments }}">{{ pending_payments }}</strong>Payments to verify
+    <a class="stat highlight {% if fee == FEE_PAID and status == 'Submitted' %}active{% endif %}" href="{{ url_for('admin_dashboard', status='Submitted', fee=FEE_PAID) }}">
+      <strong data-count="{{ ready }}">{{ ready }}</strong>Paid, ready to review
     </a>
-    <div class="stat">
-      <strong data-count="{{ fees_verified }}" data-prefix="KES ">KES {{ "{:,}".format(fees_verified) }}</strong>Fees verified
-    </div>
+    <a class="stat {% if fee == FEE_DUE %}active{% endif %}" href="{{ url_for('admin_dashboard', fee=FEE_DUE) }}">
+      <strong data-count="{{ fees_due }}">{{ fees_due }}</strong>Waiting for fee payment
+    </a>
   </div>
   <div class="stats">
-    <a class="stat {% if not status and not payment %}active{% endif %}" href="{{ url_for('admin_dashboard', q=q) }}">
+    <a class="stat {% if not status and not fee %}active{% endif %}" href="{{ url_for('admin_dashboard', q=q) }}">
       <strong data-count="{{ counts.values()|sum }}">{{ counts.values()|sum }}</strong>All
     </a>
     {% for s in statuses %}
@@ -26,7 +26,7 @@
 
   <form method="get" class="search">
     <input type="hidden" name="status" value="{{ status }}">
-    <input type="hidden" name="payment" value="{{ payment }}">
+    <input type="hidden" name="fee" value="{{ fee }}">
     <input name="q" value="{{ q }}" placeholder="Search by reg no, name or reference">
     <button type="submit">Search</button>
     {% if q %}<a href="{{ url_for('admin_dashboard', status=status) }}">Clear</a>{% endif %}
@@ -35,7 +35,7 @@
   {% if apps %}
     <div class="table-wrap"><table>
       <thead>
-        <tr><th>Reference</th><th>Student</th><th>Reason</th><th>Submitted</th><th>Status</th><th>Payment</th><th></th></tr>
+        <tr><th>Reference</th><th>Student</th><th>Reason</th><th>Submitted</th><th>Status</th><th>Fee</th><th></th></tr>
       </thead>
       <tbody>
         {% for a in apps %}

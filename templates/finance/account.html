@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block title %}Fee account {{ reg_no }}{% endblock %}
+{% block content %}
+<p><a href="{{ url_for('finance_dashboard') }}">&larr; Fee accounts</a></p>
+<section class="card wide">
+  <h1>Fee account {{ reg_no }}</h1>
+  <p class="muted">{{ (account.student_name if account and account.student_name) or (student.full_name if student) or 'Name not known' }}
+    {% if student %}· {{ student.email }} · {{ student.phone }}{% else %}· not registered on this system yet{% endif %}</p>
+
+  <div class="fee-panel {{ 'owe' if account and account.balance > 0 else ('credit' if account and account.balance < 0 else '') }}">
+    <div>
+      <span class="muted">Balance</span>
+      <strong>{{ describe_balance(account.balance if account else none)|replace('You owe ', 'Owes ') }}</strong>
+    </div>
+    {% if account %}<span class="muted">Updated {{ account.updated_at }} by {{ account.updated_by }}</span>{% endif %}
+  </div>
+
+  <div class="detail-grid three">
+    <form method="post" class="tool">
+      <h2>{{ 'Set balance' if account else 'Load balance' }}</h2>
+      <p class="muted">From the university fee system. Positive = owes, negative = credit.</p>
+      <input type="hidden" name="action" value="set_balance">
+      {% if not account %}
+        <label>Student name (optional)<input name="name" value="{{ student.full_name if student else '' }}"></label>
+      {% endif %}
+      <label>Balance (KES)<input name="amount" type="number" step="1" required value="{{ account.balance if account else '' }}"></label>
+      <label>Source (optional)<input name="reference" placeholder="e.g. Statement 2026-12-01"></label>
+      <button type="submit">Save balance</button>
+    </form>
+    {% if account %}
+      <form method="post" class="tool">
+        <h2>Record bank payment</h2>
+        <p class="muted">Money that reached a university bank account. Reduces the balance.</p>
+        <input type="hidden" name="action" value="payment">
+        <label>Amount received (KES)<input name="amount" type="number" min="1" required></label>
+        <label>Bank transaction reference<input name="reference" required placeholder="e.g. FT26343XK2P1"></label>
+        <button type="submit">Record payment</button>
+      </form>
+      <form method="post" class="tool">
+        <h2>Adjustment</h2>
+        <p class="muted">Positive charges the student, negative gives credit.</p>
+        <input type="hidden" name="action" value="adjust">
+        <label>Amount (KES)<input name="amount" type="number" step="1" required></label>
+        <label>Reason<input name="reference" required placeholder="e.g. Waiver approved by Dean"></label>
+        <button type="submit" class="secondary-button">Record adjustment</button>
+      </form>
+    {% endif %}
+  </div>
+
+  {% if apps %}
+    <h2>ID applications</h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Reference</th><th>Status</th><th>Fee</th><th>Fee charged</th><th>Still due</th></tr></thead>
+      <tbody>
+        {% for a in apps %}
+          <tr>
+            <td>{% if can_apps %}<a href="{{ url_for('admin_application', app_id=a.id) }}">{{ a.reference }}</a>{% else %}{{ a.reference }}{% endif %}</td>
+            <td><span class="status {{ a.status|lower }}">{{ a.status }}</span></td>
+            <td>{% include "_payment_badge.html" %}</td>
+            <td>{{ "KES {:,}".format(a.fee_charged) if a.fee_charged else '—' }}</td>
+            <td>{{ "KES {:,}".format(a.fee_outstanding) if a.fee_status == FEE_DUE else '—' }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table></div>
+  {% endif %}
+
+  <h2>Ledger</h2>
+  {% if ledger %}
+    <div class="table-wrap"><table>
+      <thead><tr><th>When</th><th>What</th><th>Reference</th><th class="num">Change</th><th class="num">Balance after</th><th>By</th></tr></thead>
+      <tbody>
+        {% for t in ledger %}
+          <tr>
+            <td>{{ t.created_at }}</td>
+            <td>{{ t.kind }}</td>
+            <td>{{ t.reference or '' }}</td>
+            <td class="num {{ 'owe' if t.amount > 0 else 'credit' if t.amount < 0 else '' }}">{{ "{:+,}".format(t.amount) }}</td>
+            <td class="num">{{ "{:,}".format(t.balance_after) }}</td>
+            <td>{{ t.created_by }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table></div>
+  {% else %}
+    <p class="muted">No transactions yet.</p>
+  {% endif %}
+</section>
+{% endblock %}

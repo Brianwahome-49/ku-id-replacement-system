@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% block title %}Fee accounts{% endblock %}
+{% block content %}
+<section class="card wide">
+  <h1>Finance office: fee accounts</h1>
+  <p class="muted">Logged in as {{ admin.full_name }} ({{ admin.username }})</p>
+
+  <div class="stats">
+    <div class="stat highlight"><strong data-count="{{ notices|length }}">{{ notices|length }}</strong>Payments to confirm</div>
+    <div class="stat"><strong data-count="{{ fees_due[0] }}">{{ fees_due[0] }}</strong>ID fees unpaid (KES {{ "{:,}".format(fees_due[1]) }})</div>
+    <div class="stat"><strong data-count="{{ stats.accounts }}">{{ stats.accounts }}</strong>Fee accounts loaded</div>
+    <div class="stat"><strong>KES {{ "{:,}".format(stats.owed) }}</strong>Owed by students</div>
+    <div class="stat"><strong>KES {{ "{:,}".format(stats.credit) }}</strong>Student credit</div>
+  </div>
+
+  <h2>Payments students have reported</h2>
+  {% if notices %}
+    <p class="muted">Find each payment on the university bank statement. Confirm the amount that actually arrived,
+      or reject it with a reason the student will see.</p>
+    {% for n in notices %}
+      <article class="notice">
+        <div class="notice-head">
+          <div>
+            <strong>{{ n.full_name }}</strong> · <a href="{{ url_for('fee_account_detail', reg_no=n.reg_no) }}">{{ n.reg_no }}</a>
+            <div class="muted">Application {{ n.app_reference }} · reported {{ n.created_at }}</div>
+          </div>
+          <div class="notice-amount">KES {{ "{:,}".format(n.amount) }}</div>
+        </div>
+        <dl class="inline-dl">
+          <dt>Bank</dt><dd>{{ n.bank }}</dd>
+          <dt>Reference</dt><dd><strong class="code">{{ n.reference }}</strong></dd>
+          <dt>Paid on</dt><dd>{{ n.paid_on }}</dd>
+          <dt>ID fee due</dt><dd>KES {{ "{:,}".format(n.fee_outstanding or 0) }}</dd>
+          <dt>Fee balance</dt><dd>{{ describe_balance(n.balance) }}</dd>
+        </dl>
+        <form method="post" action="{{ url_for('review_notice', notice_id=n.id) }}" class="notice-actions">
+          <label>Amount received (KES)
+            <input name="amount" type="number" min="1" value="{{ n.amount }}">
+          </label>
+          <label>Note (required when rejecting)
+            <input name="note" placeholder="e.g. Reference not on the statement">
+          </label>
+          <button type="submit" name="decision" value="confirm">Confirm and credit account</button>
+          <button type="submit" name="decision" value="reject" class="danger">Reject</button>
+        </form>
+      </article>
+    {% endfor %}
+  {% else %}
+    <p class="empty">No payments waiting.</p>
+  {% endif %}
+
+  <div class="detail-grid even">
+    <div>
+      <h2>Upload fee balances</h2>
+      <p class="muted">Export balances from the university fee system as a CSV file with the columns
+        <span class="code">reg_no,balance,name</span>. Positive means the student owes; negative (or in brackets) means credit.
+        <a href="{{ url_for('fee_csv_template') }}">Download a template</a>.</p>
+      <form method="post" action="{{ url_for('upload_fee_balances') }}" enctype="multipart/form-data">
+        <label>CSV file
+          <input type="file" name="file" accept=".csv,text/csv" required>
+        </label>
+        <label class="check">
+          <input type="checkbox" name="add_unpaid" value="1" checked>
+          Add unpaid ID replacement fees on top (untick if your export already includes them)
+        </label>
+        <button type="submit">Upload balances</button>
+      </form>
+    </div>
+    <div>
+      <h2>Open a fee account</h2>
+      <form method="get" action="{{ url_for('find_fee_account') }}">
+        <label>Registration number
+          <input name="reg_no" placeholder="e.g. J31/1234/2022" style="text-transform: uppercase" required>
+        </label>
+        <button type="submit">Open</button>
+      </form>
+      {% if missing %}
+        <h3>Registered students with no fee account</h3>
+        <p class="muted">They can't apply until their balance is loaded.</p>
+        <ul class="plain-list">
+          {% for s in missing %}
+            <li><a href="{{ url_for('fee_account_detail', reg_no=s.reg_no) }}">{{ s.reg_no }}</a> · {{ s.full_name }}</li>
+          {% endfor %}
+        </ul>
+      {% endif %}
+    </div>
+  </div>
+
+  <h2>Fee accounts</h2>
+  <form method="get" class="search">
+    <input name="q" value="{{ q }}" placeholder="Search by reg no or name">
+    <button type="submit">Search</button>
+    {% if q %}<a href="{{ url_for('finance_dashboard') }}">Clear</a>{% endif %}
+  </form>
+  {% if accounts %}
+    <div class="table-wrap"><table>
+      <thead><tr><th>Reg no</th><th>Name</th><th>Balance</th><th>Updated</th><th></th></tr></thead>
+      <tbody>
+        {% for f in accounts %}
+          <tr>
+            <td>{{ f.reg_no }}</td>
+            <td>{{ f.name or '—' }}</td>
+            <td class="{{ 'owe' if f.balance > 0 else ('credit' if f.balance < 0 else '') }}">{{ describe_balance(f.balance)|replace('You owe ', 'Owes ') }}</td>
+            <td>{{ f.updated_at }} <span class="muted">by {{ f.updated_by }}</span></td>
+            <td><a class="button small" href="{{ url_for('fee_account_detail', reg_no=f.reg_no) }}">Open</a></td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table></div>
+    {% if accounts|length == 50 %}<p class="muted">Showing the 50 most recently updated. Search to find others.</p>{% endif %}
+  {% else %}
+    <p class="empty">{{ 'No accounts match.' if q else 'No fee accounts yet. Upload a CSV of balances to start.' }}</p>
+  {% endif %}
+</section>
+{% endblock %}

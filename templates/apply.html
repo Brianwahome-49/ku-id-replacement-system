@@ -5,26 +5,53 @@
   <div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><path d="M6.5 16c.6-1.4 1.5-2 2.5-2s1.9.6 2.5 2M14 10h4M14 14h3"/></svg></div>
   <h1>Apply for a replacement ID</h1>
   <p class="lead">{{ student.full_name }} · {{ student.reg_no }}</p>
-  <form method="post" enctype="multipart/form-data">
-    <label>Reason for replacement
-      <select name="reason" required>
-        <option value="">Choose…</option>
-        {% for key, label in reasons.items() %}
-          <option value="{{ key }}" {% if request.form.reason == key %}selected{% endif %}>{{ label }}</option>
-        {% endfor %}
-      </select>
-    </label>
-    <label>What happened? (optional)
-      <textarea name="description" rows="3" placeholder="e.g. Lost near the library on 2 Dec">{{ request.form.description }}</textarea>
-    </label>
-    <label>Passport photo (JPG/PNG, under 5 MB)
-      <input type="file" name="photo" accept=".jpg,.jpeg,.png" required data-preview="photo-preview">
-      <span class="photo-preview" id="photo-preview"><img alt="Selected photo"><span></span></span>
-    </label>
 
-    {% include "_payment_fields.html" %}
+  {% if not account %}
+    <div class="app-note bad">
+      <strong>Your fee account isn't available yet.</strong>
+      The replacement fee is charged to your university fee account, and the finance office hasn't
+      loaded your fee balance into this system yet. Please try again later or visit the finance office.
+    </div>
+  {% else %}
+    {% set credit_used, to_pay, after = preview %}
+    <fieldset class="payment-box">
+      <legend>Replacement fee: KES {{ "{:,}".format(fee) }}</legend>
+      <div class="fee-sum">
+        <div><span>Your fee balance now</span><strong>{{ describe_balance(account.balance) }}</strong></div>
+        <div><span>Replacement fee</span><strong>+ KES {{ "{:,}".format(fee) }}</strong></div>
+        {% if credit_used %}
+          <div><span>Paid from your credit</span><strong>KES {{ "{:,}".format(credit_used) }}</strong></div>
+        {% endif %}
+        <div><span>Balance after applying</span><strong>{{ describe_balance(after) }}</strong></div>
+        <div class="total"><span>You need to pay now</span><strong>KES {{ "{:,}".format(to_pay) }}</strong></div>
+      </div>
+      {% if to_pay == 0 %}
+        <p class="hint">Your credit covers the fee, so there's nothing to pay. Your application goes straight to the registry.</p>
+      {% else %}
+        <p class="hint">After you submit, pay KES {{ "{:,}".format(to_pay) }} into a Kenyatta University bank account
+          (the details will be on your dashboard). Only the ID fee is required now{% if account.balance > 0 %}, not your existing
+          balance{% endif %}.</p>
+      {% endif %}
+    </fieldset>
 
-    <button type="submit">Submit application</button>
-  </form>
+    <form method="post" enctype="multipart/form-data">
+      <label>Reason for replacement
+        <select name="reason" required>
+          <option value="">Choose…</option>
+          {% for key, label in reasons.items() %}
+            <option value="{{ key }}" {% if request.form.reason == key %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>What happened? (optional)
+        <textarea name="description" rows="3" placeholder="e.g. Lost near the library on 2 Dec">{{ request.form.description }}</textarea>
+      </label>
+      <label>Passport photo (JPG/PNG, under 5 MB)
+        <input type="file" name="photo" accept=".jpg,.jpeg,.png" required data-preview="photo-preview">
+        <span class="photo-preview" id="photo-preview"><img alt="Selected photo"><span></span></span>
+      </label>
+      <button type="submit">Submit application</button>
+    </form>
+  {% endif %}
 </section>
 {% endblock %}

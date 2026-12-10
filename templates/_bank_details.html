@@ -1,0 +1,18 @@
+{# Where to pay. Needs `reg_no` and `to_pay` (KES) in scope. #}
+<div class="bank-list">
+  {% for b in bank_accounts %}
+    <div class="bank">
+      <div class="bank-name">{{ b.bank }}</div>
+      <dl>
+        <dt>Account name</dt><dd>{{ b.name }}</dd>
+        <dt>Account number</dt><dd><strong class="code">{{ b.number }}</strong></dd>
+        <dt>Branch</dt><dd>{{ b.branch }}</dd>
+      </dl>
+    </div>
+  {% endfor %}
+</div>
+<p class="hint">Pay <strong>KES {{ "{:,}".format(to_pay) }}</strong> at the bank, by bank transfer or through your bank's app.
+  Use your registration number <strong>{{ reg_no }}</strong> as the payment reference so the finance office can find it.</p>
+{% if bank_accounts_are_example %}
+  <p class="hint warn">These are example account details for the demo. Don't pay into them.</p>
+{% endif %}

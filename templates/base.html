@@ -14,7 +14,7 @@
   {# Remove this banner only if Kenyatta University adopts the system officially. #}
   <div class="demo-banner">
     <strong>Student project demo.</strong> This is not an official Kenyatta University system.
-    Do not send real M-Pesa payments or use your real university password.
+    Do not pay real money into the bank accounts shown or use your real university password.
   </div>
   {% macro navlink(endpoint, label) -%}
     <a href="{{ url_for(endpoint) }}" class="{{ 'active' if request.endpoint == endpoint else '' }}">{{ label }}</a>
@@ -28,7 +28,9 @@
     </a>
     <nav>
       {% if session.admin_id %}
-        {{ navlink('admin_dashboard', 'All applications') }}
+        {% if can_apps %}{{ navlink('admin_dashboard', 'Applications') }}{% endif %}
+        {% if can_finance %}{{ navlink('finance_dashboard', 'Fee accounts') }}{% endif %}
+        {% if staff_role == 'admin' %}{{ navlink('manage_staff', 'Staff') }}{% endif %}
         <a href="{{ url_for('logout') }}">Log out</a>
       {% elif session.student_id %}
         {{ navlink('dashboard', 'My applications') }}

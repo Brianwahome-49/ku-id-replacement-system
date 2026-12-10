@@ -4,7 +4,7 @@
   <div>
     <span class="eyebrow">Online · no queues</span>
     <h1>Lost or damaged your student ID?</h1>
-    <p>Apply for a replacement in minutes, pay the fee with M-Pesa, and follow every step
+    <p>Apply for a replacement in minutes, pay the fee through your university fee account, and follow every step
       until your new ID is ready to collect.</p>
     <div class="hero-actions">
       <a class="button" href="{{ url_for('register') }}">Create an account</a>
@@ -36,7 +36,7 @@
   <div class="how-step reveal">
     <div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01M9 7h6M9 11h6"/></svg></div>
     <h3>Apply &amp; pay</h3>
-    <p>Upload a passport photo and enter your M-Pesa code for the KES {{ "{:,}".format(fee) }} fee.</p>
+    <p>Upload a passport photo. The KES {{ "{:,}".format(fee) }} fee goes on your fee account: credit pays it, otherwise pay it at the bank.</p>
   </div>
   <div class="how-step reveal">
     <div class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></div>
@@ -51,6 +51,6 @@
 <div class="needs reveal">
   <div class="need"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Your registration number</div>
   <div class="need"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>A passport-size photo (JPG or PNG)</div>
-  <div class="need"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>M-Pesa for the replacement fee</div>
+  <div class="need"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Your university fee account (credit, or pay at a KU bank account)</div>
 </div>
 {% endblock %}

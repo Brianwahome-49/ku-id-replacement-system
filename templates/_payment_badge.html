@@ -1,9 +1,12 @@
-{%- if a.payment_status == 'Verified' -%}
-  <span class="status collected">Paid</span>
-{%- elif a.payment_status == 'Pending' -%}
-  <span class="status">Verifying</span>
-{%- elif a.payment_status == 'Rejected' -%}
-  <span class="status rejected">Payment rejected</span>
+{#- Fee status of application `a` (needs a.fee_status and, if available, a.notice_status). -#}
+{%- if a.fee_status == FEE_PAID -%}
+  <span class="status collected">Fee paid</span>
+{%- elif a.fee_status == FEE_REVERSED -%}
+  <span class="status">Fee reversed</span>
+{%- elif a.fee_status == FEE_DUE and a.notice_status == 'Pending' -%}
+  <span class="status printed">Payment being checked</span>
+{%- elif a.fee_status == FEE_DUE -%}
+  <span class="status rejected">Fee due</span>
 {%- else -%}
-  <span class="status rejected">Not paid</span>
+  <span class="status">No fee record</span>
 {%- endif -%}

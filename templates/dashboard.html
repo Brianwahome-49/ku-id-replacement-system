@@ -14,9 +14,17 @@
     <a class="button" href="{{ url_for('apply') }}">+ New application</a>
   </div>
 
+  <div class="fee-panel {{ 'owe' if account and account.balance > 0 else ('credit' if account and account.balance < 0 else '') }}">
+    <div>
+      <span class="muted">University fee account</span>
+      <strong>{{ describe_balance(account.balance if account else none) }}</strong>
+    </div>
+    <span class="muted">{% if account %}Updated {{ account.updated_at }} by the finance office{% else %}The finance office hasn't loaded your fee balance yet{% endif %}</span>
+  </div>
+
   <h2>My applications</h2>
   {% for a in apps %}
-    {% set paid = a.payment_status == 'Verified' %}
+    {% set paid = a.fee_status == FEE_PAID %}
     <article class="app-card">
       <div class="app-head">
         <span class="app-ref">{{ a.reference }}</span>
@@ -33,6 +41,7 @@
 
       {% if a.status == 'Rejected' %}
         <div class="app-note bad"><strong>Not approved.</strong> {{ a.admin_note or '' }}
+          {% if a.fee_status == FEE_REVERSED %}The fee was taken off your fee account.{% endif %}
           You can submit a new application.</div>
       {% else %}
         {% set done = {'Submitted': 1 if paid else 0, 'Approved': 2, 'Printed': 3, 'Collected': 4}[a.status] %}
@@ -46,16 +55,44 @@
         </div>
         {% if a.status == 'Printed' %}
           <div class="app-note good"><strong>Your new ID is ready for collection.</strong> {{ a.admin_note or '' }}</div>
-        {% elif a.payment_status == 'Rejected' %}
-          <div class="app-note bad"><strong>Payment rejected.</strong> {{ a.payment_note or '' }}</div>
+        {% elif a.fee_status == FEE_DUE and a.notice_status == 'Rejected' %}
+          <div class="app-note bad"><strong>The finance office couldn't match your payment.</strong> {{ a.notice_note or '' }}</div>
+        {% elif a.status == 'Submitted' and paid %}
+          <div class="app-note good"><strong>Fee paid.</strong> The registry will now review your application.</div>
         {% elif a.admin_note %}
           <div class="app-note">{{ a.admin_note }}</div>
         {% endif %}
       {% endif %}
 
-      {% if a.status not in ('Rejected', 'Collected') and a.payment_status not in ('Pending', 'Verified') %}
-        <div class="app-actions">
-          <a class="button small" href="{{ url_for('submit_payment', app_id=a.id) }}">Submit payment</a>
+      {% if a.status not in ('Rejected', 'Collected') and a.fee_status == FEE_DUE %}
+        <div class="pay-box" id="pay">
+          <h3>Pay the replacement fee: KES {{ "{:,}".format(a.fee_outstanding) }} due</h3>
+          {% if a.notice_status == 'Pending' %}
+            <p class="hint">You've told us about your payment. The finance office is checking it against the
+              university's bank statement. We'll email you when it's confirmed.</p>
+          {% else %}
+            {% with reg_no = student.reg_no, to_pay = a.fee_outstanding %}{% include "_bank_details.html" %}{% endwith %}
+            <details {% if a.notice_status == 'Rejected' %}open{% endif %}>
+              <summary>I've paid: tell the finance office</summary>
+              <form method="post" action="{{ url_for('report_payment', app_id=a.id) }}" class="notice-form">
+                <label>Bank you paid into
+                  <select name="bank" required>
+                    {% for b in bank_accounts %}<option>{{ b.bank }}</option>{% endfor %}
+                  </select>
+                </label>
+                <label>Bank transaction reference
+                  <input name="reference" maxlength="30" placeholder="From your bank slip or SMS" style="text-transform: uppercase" required>
+                </label>
+                <label>Amount paid (KES)
+                  <input name="amount" type="number" min="1" value="{{ a.fee_outstanding }}" required>
+                </label>
+                <label>Date paid
+                  <input name="paid_on" type="date" max="{{ today }}" value="{{ today }}" required>
+                </label>
+                <button type="submit">Send payment details</button>
+              </form>
+            </details>
+          {% endif %}
         </div>
       {% endif %}
     </article>
