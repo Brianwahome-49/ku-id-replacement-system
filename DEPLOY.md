@@ -1,8 +1,6 @@
 # Deploying to PythonAnywhere (free)
 
-Your site will be at `https://YOURUSERNAME.pythonanywhere.com`.
-Replace `YOURUSERNAME` below with your PythonAnywhere username, and `GITHUB_REPO_URL` with
-your repository's address (e.g. `https://github.com/you/ku-id-replacement.git`).
+Your site will be at `https://brianwahome49.pythonanywhere.com`.
 
 ## 1. Create the account
 Sign up for a free "Beginner" account at https://www.pythonanywhere.com.
@@ -10,7 +8,7 @@ Sign up for a free "Beginner" account at https://www.pythonanywhere.com.
 ## 2. Get the code
 Open **Consoles → Bash** and run:
 ```bash
-git clone GITHUB_REPO_URL ku-id-replacement
+git clone https://github.com/Brianwahome-49/ku-id-replacement-system.git ku-id-replacement
 cd ku-id-replacement
 python3.12 -m venv venv
 venv/bin/pip install -r requirements.txt
@@ -28,17 +26,17 @@ the Gmail settings (see README.md). Save with **Ctrl+O, Enter**, exit with **Ctr
 
 ## 4. Create the web app
 1. Go to the **Web** tab → **Add a new web app** → **Manual configuration** → **Python 3.12**.
-2. Under **Virtualenv**, enter: `/home/YOURUSERNAME/ku-id-replacement/venv`
+2. Under **Virtualenv**, enter: `/home/brianwahome49/ku-id-replacement/venv`
 3. Click the **WSGI configuration file** link, delete everything in it, and paste:
    ```python
    import sys
-   path = "/home/YOURUSERNAME/ku-id-replacement"
+   path = "/home/brianwahome49/ku-id-replacement"
    if path not in sys.path:
        sys.path.insert(0, path)
    from app import app as application
    ```
    Click **Save**.
-4. Under **Static files**, add URL `/static/` → Directory `/home/YOURUSERNAME/ku-id-replacement/static`
+4. Under **Static files**, add URL `/static/` → Directory `/home/brianwahome49/ku-id-replacement/static`
 5. Turn on **Force HTTPS**.
 6. Click the green **Reload** button at the top.
 
@@ -50,7 +48,7 @@ venv/bin/flask --app app create-admin
 venv/bin/flask --app app send-test-email
 ```
 
-Open `https://YOURUSERNAME.pythonanywhere.com`.
+Open `https://brianwahome49.pythonanywhere.com`.
 
 ## Updating the site later
 Push your changes to GitHub, then in a PythonAnywhere Bash console:
