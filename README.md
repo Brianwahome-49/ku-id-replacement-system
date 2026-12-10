@@ -38,6 +38,14 @@ Emails are sent in the background, so a slow or broken mail server never blocks 
 - **Students:** "Forgot password?" on the login page. They enter their reg no and get an email with a reset link that works once, for 1 hour. The page shows the same message whether or not the reg no is registered, and sends at most one email every 2 minutes per student.
 - **Staff:** double-click **reset_admin_password.bat** (or run `venv\Scripts\flask --app app reset-admin-password`).
 
+## Photo credits
+Campus photos in `static/img/` are by **Thorkild Tylleskar**, licensed
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), from Wikimedia Commons:
+[Kenyatta University Entrance](https://commons.wikimedia.org/wiki/File:Kenyatta_University_Entrance.jpg) (`ku-entrance.jpg`),
+[Post Modern Library](https://commons.wikimedia.org/wiki/File:KenyattaUnivLibrary.jpg) (`ku-library.jpg`),
+[Central Administration](https://commons.wikimedia.org/wiki/File:KenyattaUnivAdmin.jpg) (`ku-admin.jpg`).
+Images were resized; the credit line in the site footer must stay if these photos are used.
+
 ## Settings (.env file)
 All settings live in the **.env** file in this folder (see `.env.example` for the full list). Restart the app after changing it.
 

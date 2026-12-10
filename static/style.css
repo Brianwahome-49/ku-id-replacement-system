@@ -95,6 +95,28 @@ footer { text-align: center; color: var(--muted); font-size: .82rem; padding: 1.
 }
 .card-icon svg { width: 26px; height: 26px; }
 
+/* campus photo across the top of a card */
+.card-photo {
+  position: relative; overflow: hidden; height: 160px;
+  margin: calc(-1 * clamp(1.25rem, 3vw, 2rem)) calc(-1 * clamp(1.25rem, 4vw, 2.25rem)) 0;
+  border-radius: var(--radius) var(--radius) 0 0; background: var(--blue-700);
+}
+.card-photo img { width: 100%; height: 100%; object-fit: cover; display: block; animation: settle 6s var(--ease) both; }
+.card-photo::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(180deg, rgba(15, 47, 102, .05) 30%, rgba(15, 47, 102, .75));
+}
+.card-photo figcaption {
+  position: absolute; right: 1rem; bottom: .6rem; z-index: 1;
+  color: var(--white); font-size: .78rem; font-weight: 600; letter-spacing: .02em; text-shadow: 0 1px 3px rgba(0, 0, 0, .4);
+}
+.card-photo + .card-icon {
+  position: relative; margin-top: -26px; background: var(--white);
+  box-shadow: 0 6px 16px -6px rgba(15, 47, 102, .35); border: 1px solid var(--blue-100);
+}
+.credits { margin-top: .35rem; font-size: .75rem; }
+.credits a { color: var(--muted); }
+
 h1 { margin: 0 0 .4rem; font-size: clamp(1.4rem, 2.6vw, 1.75rem); line-height: 1.25; color: var(--blue-900); }
 h2 { font-size: 1.1rem; margin: 1.75rem 0 .75rem; color: var(--blue-900); }
 .muted { color: var(--muted); }
@@ -229,7 +251,8 @@ tbody tr:nth-child(n+6) { animation-delay: .2s; }
   padding: clamp(1.75rem, 5vw, 3.25rem);
   border-radius: 22px; color: var(--white);
   background:
-    radial-gradient(500px 260px at 85% 20%, rgba(255, 255, 255, .16), transparent 70%),
+    linear-gradient(100deg, rgba(15, 47, 102, .95) 0%, rgba(20, 61, 122, .84) 42%, rgba(26, 79, 156, .45) 100%),
+    url("img/ku-entrance.jpg") center 40% / cover,
     linear-gradient(135deg, var(--blue-900), var(--blue-700) 60%, #3577d4);
   box-shadow: 0 24px 50px -20px rgba(15, 47, 102, .6);
   animation: rise .6s var(--ease) both;
@@ -421,7 +444,8 @@ a:hover > .photo { transform: scale(1.02); }
 @keyframes shrink     { from { transform: scaleX(1); } to { transform: scaleX(0); } }
 @keyframes spin       { to { transform: rotate(360deg); } }
 @keyframes pop        { 0% { transform: scale(.6); } 70% { transform: scale(1.12); } 100% { transform: scale(1); } }
-@keyframes grow       { from { transform: scaleX(0); } }
+@keyframes settle     { from { transform: scale(1.12); } to { transform: scale(1); } }
+@keyframes grow      { from { transform: scaleX(0); } }
 @keyframes blink      { 50% { opacity: .3; } }
 @keyframes float      { 0%, 100% { transform: rotateY(-14deg) rotateX(8deg) translateY(0); }
                         50%      { transform: rotateY(-8deg) rotateX(4deg) translateY(-12px); } }
