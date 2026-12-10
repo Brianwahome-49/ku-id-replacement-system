@@ -1,0 +1,82 @@
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  background: #f3f6fb;
+  color: #1b2433;
+}
+.demo-banner {
+  background: #fff4d6; color: #5c4400; text-align: center;
+  padding: .5rem 1rem; font-size: .9rem; border-bottom: 1px solid #f0dca0;
+}
+header {
+  display: flex; justify-content: space-between; align-items: center;
+  flex-wrap: wrap; gap: .5rem;
+  padding: .9rem 1.5rem;
+  background: #1a4f9c; color: #fff;
+}
+header a { color: #fff; text-decoration: none; }
+.brand { font-weight: 700; font-size: 1.1rem; }
+nav a { margin-left: 1rem; opacity: .9; }
+nav a:hover { opacity: 1; text-decoration: underline; }
+main { max-width: 900px; margin: 2rem auto; padding: 0 1rem; }
+.card { background: #fff; border-radius: 10px; padding: 1.5rem 2rem; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+.narrow { max-width: 480px; margin: 0 auto; }
+h1 { margin-top: 0; font-size: 1.5rem; }
+h2 { font-size: 1.15rem; margin-top: 1.5rem; }
+.muted { color: #5a6578; }
+form label { display: block; margin-bottom: 1rem; font-weight: 600; font-size: .95rem; }
+input, select, textarea {
+  display: block; width: 100%; margin-top: .35rem;
+  padding: .55rem .7rem; font: inherit; font-weight: 400;
+  border: 1px solid #c7d2e3; border-radius: 6px;
+}
+input[type=file] { padding: .4rem; }
+button, .button {
+  display: inline-block; padding: .6rem 1.2rem; border: 0; border-radius: 6px;
+  background: #1a4f9c; color: #fff; font: inherit; font-weight: 600;
+  text-decoration: none; cursor: pointer;
+}
+button:hover, .button:hover { background: #143d7a; }
+.button.secondary { background: #e6eefa; color: #1a4f9c; }
+.flash { padding: .7rem 1rem; border-radius: 6px; margin-bottom: 1rem; }
+.flash.success { background: #e2f4e6; color: #1b5e2a; }
+.flash.error { background: #fbe4e4; color: #8a1f1f; }
+table { width: 100%; border-collapse: collapse; margin: .5rem 0 1rem; }
+th, td { text-align: left; padding: .55rem .5rem; border-bottom: 1px solid #e3e8f0; font-size: .93rem; }
+th { color: #5a6578; font-weight: 600; }
+.status { background: #fff4d6; color: #7a5a00; padding: .15rem .5rem; border-radius: 999px; font-size: .85rem; font-weight: 600; vertical-align: middle; }
+.status.approved  { background: #dcecfb; color: #154a7a; }
+.status.rejected  { background: #fbe4e4; color: #8a1f1f; }
+.status.printed   { background: #ece3fa; color: #4b2a85; }
+.status.collected { background: #e2f4e6; color: #1b5e2a; }
+
+/* admin */
+main:has(.wide) { max-width: 1100px; }
+.stats { display: flex; flex-wrap: wrap; gap: .6rem; margin: 1rem 0; }
+.stat {
+  flex: 1 1 110px; padding: .7rem .9rem; border-radius: 8px;
+  background: #f3f6fb; color: #1b2433; text-decoration: none; font-size: .9rem;
+  border: 2px solid transparent;
+}
+.stat strong { display: block; font-size: 1.5rem; }
+.stat.active { border-color: #1a4f9c; background: #fff; }
+.search { display: flex; gap: .5rem; align-items: center; margin-bottom: 1rem; }
+.search input { margin: 0; flex: 1; }
+.button.small { padding: .3rem .8rem; font-size: .85rem; }
+button.danger { background: #a12a2a; }
+button.danger:hover { background: #7f1f1f; }
+.update button { margin-right: .5rem; }
+.detail-grid { display: grid; grid-template-columns: 1fr 220px; gap: 2rem; }
+@media (max-width: 700px) { .detail-grid { grid-template-columns: 1fr; } }
+dl { display: grid; grid-template-columns: 130px 1fr; gap: .4rem .8rem; margin: 0; }
+dt { color: #5a6578; font-weight: 600; }
+dd { margin: 0; }
+.stat.highlight { background: #e6eefa; }
+.payment-box { border: 1px solid #c7d2e3; border-radius: 8px; padding: 1rem 1.2rem .2rem; margin: 0 0 1.2rem; background: #f8faff; }
+.payment-box legend { font-weight: 700; color: #1a4f9c; padding: 0 .4rem; }
+.steps { margin: 0 0 1rem; padding-left: 1.2rem; font-size: .93rem; line-height: 1.6; }
+.code { font-family: Consolas, monospace; letter-spacing: .05em; }
+details { margin: 1rem 0; }
+summary { cursor: pointer; color: #1a4f9c; font-weight: 600; }
+.photo { width: 100%; border-radius: 8px; border: 1px solid #e3e8f0; }

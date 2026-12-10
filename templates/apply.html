@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Apply{% endblock %}
+{% block content %}
+<section class="card narrow">
+  <h1>Apply for a replacement ID</h1>
+  <p class="muted">{{ student.full_name }} · {{ student.reg_no }}</p>
+  <form method="post" enctype="multipart/form-data">
+    <label>Reason for replacement
+      <select name="reason" required>
+        <option value="">Choose…</option>
+        {% for key, label in reasons.items() %}
+          <option value="{{ key }}" {% if request.form.reason == key %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>What happened? (optional)
+      <textarea name="description" rows="3" placeholder="e.g. Lost near the library on 2 Dec">{{ request.form.description }}</textarea>
+    </label>
+    <label>Passport photo (JPG/PNG)
+      <input type="file" name="photo" accept=".jpg,.jpeg,.png" required>
+    </label>
+
+    {% include "_payment_fields.html" %}
+
+    <button type="submit">Submit application</button>
+  </form>
+</section>
+{% endblock %}

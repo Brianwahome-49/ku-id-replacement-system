@@ -1,0 +1,3 @@
+Flask>=3.0
+# Production web server for Linux hosts (Render, Railway, a VPS). Not used on Windows.
+gunicorn>=22; platform_system != "Windows"

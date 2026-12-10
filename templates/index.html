@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="card">
+  <h1>Lost or damaged your student ID?</h1>
+  <p>Apply for a replacement Kenyatta University student ID online. You will need:</p>
+  <ul>
+    <li>Your registration number (e.g. E35/1234/2022)</li>
+    <li>A recent passport-size photo (JPG or PNG)</li>
+    <li>M-Pesa to pay the replacement fee</li>
+  </ul>
+  <p>
+    <a class="button" href="{{ url_for('register') }}">Create an account</a>
+    <a class="button secondary" href="{{ url_for('login') }}">I already have an account</a>
+  </p>
+</section>
+{% endblock %}

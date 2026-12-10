@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Submit payment{% endblock %}
+{% block content %}
+<section class="card narrow">
+  <h1>Submit M-Pesa payment</h1>
+  <p class="muted">Application {{ a.reference }}</p>
+  {% if a.payment_status == 'Rejected' %}
+    <div class="flash error">
+      Your previous payment was rejected{% if a.payment_note %}: {{ a.payment_note }}{% endif %}.
+      Please submit a valid payment.
+    </div>
+  {% endif %}
+  <form method="post">
+    {% include "_payment_fields.html" %}
+    <button type="submit">Submit payment</button>
+  </form>
+</section>
+{% endblock %}

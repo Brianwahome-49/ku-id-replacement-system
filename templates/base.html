@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Student ID Replacement{% endblock %} · Kenyatta University</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  {# Remove this banner only if Kenyatta University adopts the system officially. #}
+  <div class="demo-banner">
+    <strong>Student project demo.</strong> This is not an official Kenyatta University system.
+    Do not send real M-Pesa payments or use your real university password.
+  </div>
+  <header>
+    <a class="brand" href="{{ url_for('index') }}">KU Student ID Replacement</a>
+    <nav>
+      {% if session.admin_id %}
+        <a href="{{ url_for('admin_dashboard') }}">All applications</a>
+        <a href="{{ url_for('logout') }}">Log out</a>
+      {% elif session.student_id %}
+        <a href="{{ url_for('dashboard') }}">My applications</a>
+        <a href="{{ url_for('apply') }}">Apply</a>
+        <a href="{{ url_for('logout') }}">Log out</a>
+      {% else %}
+        <a href="{{ url_for('login') }}">Log in</a>
+        <a href="{{ url_for('register') }}">Register</a>
+        <a href="{{ url_for('admin_login') }}">Staff</a>
+      {% endif %}
+    </nav>
+  </header>
+  <main>
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% for category, message in messages %}
+        <div class="flash {{ category }}">{{ message }}</div>
+      {% endfor %}
+    {% endwith %}
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

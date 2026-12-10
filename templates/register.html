@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Register{% endblock %}
+{% block content %}
+<section class="card narrow">
+  <h1>Create an account</h1>
+  <form method="post">
+    <label>Registration number
+      <input name="reg_no" placeholder="E35/1234/2022" value="{{ request.form.reg_no }}" required>
+    </label>
+    <label>Full name
+      <input name="full_name" value="{{ request.form.full_name }}" required>
+    </label>
+    <label>Email
+      <input type="email" name="email" value="{{ request.form.email }}" required>
+    </label>
+    <label>Phone number
+      <input name="phone" placeholder="0712345678" value="{{ request.form.phone }}" required>
+    </label>
+    <label>Password
+      <input type="password" name="password" minlength="6" required>
+    </label>
+    <label>Confirm password
+      <input type="password" name="confirm" minlength="6" required>
+    </label>
+    <button type="submit">Register</button>
+  </form>
+  <p class="muted">Already registered? <a href="{{ url_for('login') }}">Log in</a></p>
+</section>
+{% endblock %}

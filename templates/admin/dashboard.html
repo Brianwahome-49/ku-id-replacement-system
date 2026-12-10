@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}Applications{% endblock %}
+{% block content %}
+<section class="card wide">
+  <h1>Replacement applications</h1>
+  <p class="muted">Logged in as {{ admin.full_name }} ({{ admin.username }})</p>
+
+  <div class="stats">
+    <a class="stat highlight {% if payment == 'Pending' %}active{% endif %}" href="{{ url_for('admin_dashboard', payment='Pending') }}">
+      <strong>{{ pending_payments }}</strong>Payments to verify
+    </a>
+    <div class="stat">
+      <strong>KES {{ "{:,}".format(fees_verified) }}</strong>Fees verified
+    </div>
+  </div>
+  <div class="stats">
+    <a class="stat {% if not status and not payment %}active{% endif %}" href="{{ url_for('admin_dashboard', q=q) }}">
+      <strong>{{ counts.values()|sum }}</strong>All
+    </a>
+    {% for s in statuses %}
+      <a class="stat {% if status == s %}active{% endif %}" href="{{ url_for('admin_dashboard', status=s, q=q) }}">
+        <strong>{{ counts[s] }}</strong>{{ s }}
+      </a>
+    {% endfor %}
+  </div>
+
+  <form method="get" class="search">
+    <input type="hidden" name="status" value="{{ status }}">
+    <input type="hidden" name="payment" value="{{ payment }}">
+    <input name="q" value="{{ q }}" placeholder="Search by reg no, name or reference">
+    <button type="submit">Search</button>
+    {% if q %}<a href="{{ url_for('admin_dashboard', status=status) }}">Clear</a>{% endif %}
+  </form>
+
+  {% if apps %}
+    <table>
+      <thead>
+        <tr><th>Reference</th><th>Student</th><th>Reason</th><th>Submitted</th><th>Status</th><th>Payment</th><th></th></tr>
+      </thead>
+      <tbody>
+        {% for a in apps %}
+          <tr>
+            <td>{{ a.reference }}</td>
+            <td>{{ a.full_name }}<br><span class="muted">{{ a.reg_no }}</span></td>
+            <td>{{ reasons[a.reason] }}</td>
+            <td>{{ a.submitted_at }}</td>
+            <td><span class="status {{ a.status|lower }}">{{ a.status }}</span></td>
+            <td>{% include "_payment_badge.html" %}</td>
+            <td><a class="button small" href="{{ url_for('admin_application', app_id=a.id) }}">Open</a></td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p>No applications match.</p>
+  {% endif %}
+</section>
+{% endblock %}

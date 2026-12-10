@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Staff log in{% endblock %}
+{% block content %}
+<section class="card narrow">
+  <h1>Staff log in</h1>
+  <form method="post">
+    <label>Username
+      <input name="username" value="{{ request.form.username }}" required autofocus>
+    </label>
+    <label>Password
+      <input type="password" name="password" required>
+    </label>
+    <button type="submit">Log in</button>
+  </form>
+  <p class="muted">Forgot your password? Ask the system administrator to reset it.</p>
+  <p class="muted">Students: <a href="{{ url_for('login') }}">log in here</a>.</p>
+</section>
+{% endblock %}

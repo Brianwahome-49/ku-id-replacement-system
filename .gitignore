@@ -1,0 +1,12 @@
+# Secrets: SECRET_KEY, Gmail App Password, Paybill settings
+.env
+
+# Live data: student accounts, applications, payments, uploaded photos, sent emails
+*.db
+uploads/
+outbox/
+
+# Python
+venv/
+__pycache__/
+*.pyc

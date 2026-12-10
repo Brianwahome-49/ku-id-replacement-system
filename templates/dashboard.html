@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}My applications{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>Welcome, {{ student.full_name }}</h1>
+  <p class="muted">{{ student.reg_no }} · {{ student.email }} · {{ student.phone }}</p>
+
+  <h2>My applications</h2>
+  {% if apps %}
+    <table>
+      <thead>
+        <tr><th>Reference</th><th>Reason</th><th>Submitted</th><th>Status</th><th>Payment</th><th>Message from staff</th><th>Documents</th></tr>
+      </thead>
+      <tbody>
+        {% for a in apps %}
+          <tr>
+            <td>{{ a.reference }}</td>
+            <td>{{ reasons[a.reason] }}</td>
+            <td>{{ a.submitted_at }}</td>
+            <td><span class="status {{ a.status|lower }}">{{ a.status }}</span></td>
+            <td>
+              {% include "_payment_badge.html" %}
+              {% if a.status not in ('Rejected', 'Collected') and a.payment_status not in ('Pending', 'Verified') %}
+                <br><a href="{{ url_for('submit_payment', app_id=a.id) }}">Submit payment</a>
+              {% endif %}
+              {% if a.payment_status == 'Rejected' and a.payment_note %}
+                <br><span class="muted">{{ a.payment_note }}</span>
+              {% endif %}
+            </td>
+            <td>
+              {% if a.status == 'Printed' %}Your new ID is ready for collection. {% endif %}
+              {{ a.admin_note or '' }}
+            </td>
+            <td>
+              <a href="{{ url_for('uploaded_file', name=a.photo_file) }}" target="_blank">Photo</a>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p>You have no applications yet.</p>
+  {% endif %}
+  <p><a class="button" href="{{ url_for('apply') }}">New application</a></p>
+</section>
+{% endblock %}

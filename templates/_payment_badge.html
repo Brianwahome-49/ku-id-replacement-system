@@ -1,0 +1,9 @@
+{%- if a.payment_status == 'Verified' -%}
+  <span class="status collected">Paid</span>
+{%- elif a.payment_status == 'Pending' -%}
+  <span class="status">Verifying</span>
+{%- elif a.payment_status == 'Rejected' -%}
+  <span class="status rejected">Payment rejected</span>
+{%- else -%}
+  <span class="status rejected">Not paid</span>
+{%- endif -%}
