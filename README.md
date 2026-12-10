@@ -30,7 +30,7 @@ Each student has a fee balance, loaded by the finance office. **Positive means t
 - **When a student applies**, the replacement fee is added to their fee account:
   - **with credit** (negative balance), the fee is taken from the credit. If the credit covers it, the fee is paid at once and the application goes straight to the registry;
   - **with a positive balance** (or not enough credit), the fee is added to what they owe and **only the ID fee is demanded** (not older arrears). The apply page shows the calculation before they submit.
-- **Paying:** the dashboard shows the university bank accounts (`KU_BANK_ACCOUNTS` in .env) and the amount due. After paying at the bank, the student clicks **I've paid** and enters the bank, transaction reference, amount and date.
+- **Paying:** the dashboard shows the amount due and two ways to pay: **eCitizen** (the government payment portal; `ECITIZEN_SERVICE` in .env says what to open there) and the university bank accounts (`KU_BANK_ACCOUNTS`). After paying, the student clicks **I've paid** and chooses eCitizen or the bank, then enters the eCitizen receipt number or bank reference, amount and date. eCitizen payments are matched by hand from the eCitizen statement; a fully automatic eCitizen (Pesaflow) link would need API keys issued to the university.
 - **Finance confirms** each reported payment against the bank statement (entering the amount that actually arrived) or rejects it with a reason. Finance can also record a bank payment or an adjustment directly on a student's fee account. Once the payments cover the fee, or the account is no longer in debt, the fee is marked **Paid** and the student is emailed.
 - If the registry **rejects** an application, the fee is taken back off the fee account (anything the student paid stays as credit).
 - Every balance change is kept in a ledger on the fee account page: what changed, by whom, and the balance after.
@@ -56,6 +56,7 @@ Images were resized; the credit line in the site footer must stay if these photo
 All settings live in the **.env** file in this folder (see `.env.example` for the full list). Restart the app after changing it.
 
 - `ID_REPLACEMENT_FEE`: **set the real fee** (the default, 1000, is a placeholder).
+- `ECITIZEN_ENABLED`, `ECITIZEN_URL`, `ECITIZEN_SERVICE`: the eCitizen option (on by default). **Set `ECITIZEN_SERVICE`** to what students should open on eCitizen; until then the site shows example text. Set `ECITIZEN_ENABLED=0` to hide eCitizen.
 - `KU_BANK_ACCOUNTS`: **the university bank accounts students pay into**, as `Bank|Branch|Account name|Account number`, separated by `;` for more than one. Until it is set, the site shows an obviously fake example account and warns students not to pay into it.
 - `ID_COLLECTION_POINT`: where students collect their new ID; used in the "ready for collection" email.
 - `SECRET_KEY`: already filled with a random value. Keep it private.

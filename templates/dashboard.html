@@ -75,13 +75,14 @@
             <details {% if a.notice_status == 'Rejected' %}open{% endif %}>
               <summary>I've paid: tell the finance office</summary>
               <form method="post" action="{{ url_for('report_payment', app_id=a.id) }}" class="notice-form">
-                <label>Bank you paid into
+                <label>{{ 'Paid through' if ecitizen_enabled else 'Bank you paid into' }}
                   <select name="bank" required>
-                    {% for b in bank_accounts %}<option>{{ b.bank }}</option>{% endfor %}
+                    {% for c in payment_channels %}<option>{{ c }}</option>{% endfor %}
                   </select>
                 </label>
-                <label>Bank transaction reference
-                  <input name="reference" maxlength="30" placeholder="From your bank slip or SMS" style="text-transform: uppercase" required>
+                <label>{{ 'Receipt or transaction reference' if ecitizen_enabled else 'Bank transaction reference' }}
+                  <input name="reference" maxlength="30" style="text-transform: uppercase" required
+                         placeholder="{{ 'eCitizen receipt no. or bank reference' if ecitizen_enabled else 'From your bank slip or SMS' }}">
                 </label>
                 <label>Amount paid (KES)
                   <input name="amount" type="number" min="1" value="{{ a.fee_outstanding }}" required>

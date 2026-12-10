@@ -1,5 +1,18 @@
 {# Where to pay. Needs `reg_no` and `to_pay` (KES) in scope. #}
 <div class="bank-list">
+  {% if ecitizen_enabled %}
+    <div class="bank ecitizen">
+      <div class="bank-name">Pay on eCitizen</div>
+      <ol class="steps">
+        <li>Log in at <a href="{{ ecitizen_url }}" target="_blank" rel="noopener">{{ ecitizen_url|replace('https://', '') }}</a></li>
+        <li>Open <strong>{{ ecitizen_service }}</strong></li>
+        <li>Enter your reg no <strong>{{ reg_no }}</strong> and pay <strong>KES {{ "{:,}".format(to_pay) }}</strong>
+          (M-Pesa, card or bank, as eCitizen offers)</li>
+        <li>Keep the <strong>eCitizen receipt number</strong> for the form below</li>
+      </ol>
+      {% if ecitizen_is_example %}<p class="hint warn">Example service name for the demo.</p>{% endif %}
+    </div>
+  {% endif %}
   {% for b in bank_accounts %}
     <div class="bank">
       <div class="bank-name">{{ b.bank }}</div>

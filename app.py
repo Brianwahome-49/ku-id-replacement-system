@@ -98,6 +98,14 @@ BANK_ACCOUNTS_ARE_EXAMPLE = not BANK_ACCOUNTS
 if BANK_ACCOUNTS_ARE_EXAMPLE:
     BANK_ACCOUNTS = parse_bank_accounts("Example Bank|Example branch|Kenyatta University|0000000000")
 
+# eCitizen, the government payment portal. Students pay there and report the eCitizen receipt
+# number; finance confirms it against the eCitizen statement (no API keys are needed for this).
+ECITIZEN = "eCitizen"
+ECITIZEN_ENABLED = os.environ.get("ECITIZEN_ENABLED", "1").strip().lower() not in ("0", "no", "false", "off")
+ECITIZEN_URL = os.environ.get("ECITIZEN_URL", "").strip() or "https://www.ecitizen.go.ke"
+ECITIZEN_SERVICE_IS_EXAMPLE = not os.environ.get("ECITIZEN_SERVICE", "").strip()
+ECITIZEN_SERVICE = os.environ.get("ECITIZEN_SERVICE", "").strip() or "Kenyatta University > Student ID replacement"
+
 # Staff roles: what each kind of staff login can do.
 STAFF_ROLES = {
     "admin": "Administrator: applications, fee accounts and staff logins",
@@ -536,13 +544,27 @@ def settle_fees(reg_no, by, paid=0):
 
 
 def payment_instructions(reg_no, to_pay):
-    lines = [f"Please pay KES {to_pay:,} into one of the university accounts below. "
-             f"Use your registration number {reg_no} as the payment reference:"]
+    lines = [f"Please pay KES {to_pay:,}" + (" in one of these ways." if ECITIZEN_ENABLED else
+             " into one of the university accounts below.")]
+    if ECITIZEN_ENABLED:
+        lines += ["", f"On eCitizen ({ECITIZEN_URL}): log in, open {ECITIZEN_SERVICE}, "
+                      f"enter your registration number {reg_no} and pay. Keep the eCitizen receipt number.",
+                  "", "Or at the bank, using your registration number as the payment reference:"]
+    else:
+        lines.append(f"Use your registration number {reg_no} as the payment reference:")
     lines += [f"  - {a['bank']}, {a['branch']} branch. Account name: {a['name']}. Account number: {a['number']}"
               for a in BANK_ACCOUNTS]
-    lines.append("Then log in and click \"I've paid\" with the bank's transaction reference, "
-                 "so the finance office can match your payment.")
+    lines += ["", "Then log in and click \"I've paid\" with the eCitizen receipt number or the bank's "
+                  "transaction reference, so the finance office can match your payment."
+              if ECITIZEN_ENABLED else
+              "Then log in and click \"I've paid\" with the bank's transaction reference, "
+              "so the finance office can match your payment."]
     return "\n".join(lines)
+
+
+def payment_channels():
+    """Where a student can say they paid: eCitizen (if offered) and each bank."""
+    return ([ECITIZEN] if ECITIZEN_ENABLED else []) + [a["bank"] for a in BANK_ACCOUNTS]
 
 
 def describe_balance(balance):
@@ -599,6 +621,9 @@ def send_email(to, subject, body, app_id=None):
 def template_globals():
     return {"reasons": REASONS, "statuses": STATUSES, "fee": REPLACEMENT_FEE,
             "bank_accounts": BANK_ACCOUNTS, "bank_accounts_are_example": BANK_ACCOUNTS_ARE_EXAMPLE,
+            "ecitizen_enabled": ECITIZEN_ENABLED, "ecitizen_url": ECITIZEN_URL, "ECITIZEN": ECITIZEN,
+            "ecitizen_service": ECITIZEN_SERVICE, "ecitizen_is_example": ECITIZEN_SERVICE_IS_EXAMPLE,
+            "payment_channels": payment_channels(),
             "staff_role": session.get("staff_role"), "describe_balance": describe_balance,
             "FEE_PAID": FEE_PAID, "FEE_DUE": FEE_DUE, "FEE_REVERSED": FEE_REVERSED,
             "can_apps": session.get("staff_role") in APPLICATION_ROLES,
@@ -926,7 +951,7 @@ def apply():
                             + ".\n\n" + payment_instructions(student["reg_no"], to_pay)
                             + "\n\nThe registry will review your application once the fee is paid.")
                 flash(f"Application submitted. Your reference number is {reference}. Please pay "
-                      f"KES {to_pay:,} into a university bank account, then click \"I've paid\".", "success")
+                      f"KES {to_pay:,} " + ("on eCitizen or " if ECITIZEN_ENABLED else "") + "into a university bank account, then click \"I've paid\".", "success")
             notify(cur.lastrowid, "Submitted", fee_text=fee_text)
             return redirect(url_for("dashboard"))
 
@@ -963,13 +988,15 @@ def report_payment(app_id):
     amount = parse_amount(f.get("amount"))
     paid_on = f.get("paid_on", "").strip()
     errors = []
-    if bank not in [a["bank"] for a in BANK_ACCOUNTS]:
-        errors.append("Choose the bank you paid into.")
+    if bank not in payment_channels():
+        errors.append("Choose how you paid: eCitizen or the bank you paid into." if ECITIZEN_ENABLED
+                      else "Choose the bank you paid into.")
     if not check_bank_reference(bank_ref):
-        errors.append("Enter the transaction reference printed on your bank slip or SMS (4 to 30 letters and numbers).")
+        errors.append("Enter the eCitizen receipt number (on your eCitizen receipt or email)." if bank == ECITIZEN
+                      else "Enter the transaction reference printed on your bank slip or SMS (4 to 30 letters and numbers).")
     elif db.execute("SELECT 1 FROM payment_notices WHERE bank = ? AND reference = ? AND status != 'Rejected'",
                     (bank, bank_ref)).fetchone():
-        errors.append("That bank reference has already been reported.")
+        errors.append("That payment reference has already been reported.")
     if not amount or amount <= 0:
         errors.append("Enter the amount you paid in KES.")
     try:

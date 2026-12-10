@@ -466,6 +466,9 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .bank-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: .75rem; }
 .bank { padding: .8rem 1rem; border-radius: 10px; background: var(--white); border: 1px solid var(--line); font-size: .88rem; }
 .bank-name { font-weight: 700; color: var(--blue-800); margin-bottom: .4rem; }
+.bank.ecitizen { border-color: #c4e6cf; background: #f4fbf6; }
+.bank.ecitizen .bank-name { color: var(--green); }
+.bank .steps { margin: .25rem 0 .25rem; line-height: 1.6; font-size: .86rem; }
 .bank dl { grid-template-columns: 110px 1fr; gap: .25rem .75rem; }
 .bank dt { font-size: .8rem; }
 .hint.warn { color: #8a1f1f; font-weight: 600; }

@@ -15,7 +15,7 @@
 
   <h2>Payments students have reported</h2>
   {% if notices %}
-    <p class="muted">Find each payment on the university bank statement. Confirm the amount that actually arrived,
+    <p class="muted">Find each payment on the eCitizen or bank statement. Confirm the amount that actually arrived,
       or reject it with a reason the student will see.</p>
     {% for n in notices %}
       <article class="notice">
@@ -27,7 +27,7 @@
           <div class="notice-amount">KES {{ "{:,}".format(n.amount) }}</div>
         </div>
         <dl class="inline-dl">
-          <dt>Bank</dt><dd>{{ n.bank }}</dd>
+          <dt>Paid via</dt><dd>{{ n.bank }}</dd>
           <dt>Reference</dt><dd><strong class="code">{{ n.reference }}</strong></dd>
           <dt>Paid on</dt><dd>{{ n.paid_on }}</dd>
           <dt>ID fee due</dt><dd>KES {{ "{:,}".format(n.fee_outstanding or 0) }}</dd>

@@ -29,11 +29,11 @@
     </form>
     {% if account %}
       <form method="post" class="tool">
-        <h2>Record bank payment</h2>
-        <p class="muted">Money that reached a university bank account. Reduces the balance.</p>
+        <h2>Record a payment</h2>
+        <p class="muted">Money that reached the university through eCitizen or a bank account. Reduces the balance.</p>
         <input type="hidden" name="action" value="payment">
         <label>Amount received (KES)<input name="amount" type="number" min="1" required></label>
-        <label>Bank transaction reference<input name="reference" required placeholder="e.g. FT26343XK2P1"></label>
+        <label>eCitizen receipt or bank reference<input name="reference" required placeholder="e.g. eCitizen KUABC123 or FT26343XK2P1"></label>
         <button type="submit">Record payment</button>
       </form>
       <form method="post" class="tool">
