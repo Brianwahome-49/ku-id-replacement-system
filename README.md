@@ -64,14 +64,35 @@ All settings live in the **.env** file in this folder (see `.env.example` for th
 - `SECRET_KEY`: already filled with a random value. Keep it private.
 - `MAIL_SERVER` and the other `MAIL_` settings: the email account to send from. **While `MAIL_SERVER` is empty, emails are not sent**; they're saved as `.eml` files in the `outbox` folder (double-click one to open it in Outlook/Mail).
 
-**Sending through Gmail:** turn on 2-Step Verification for the Google account, create an App Password (Google Account → Security → App passwords), then set:
-```
-MAIL_SERVER=smtp.gmail.com
-MAIL_PORT=587
-MAIL_USERNAME=youraccount@gmail.com
-MAIL_PASSWORD=the 16-letter app password
-MAIL_FROM=KU ID Replacement <youraccount@gmail.com>
-```
+### Sending email through Gmail (App Password)
+Gmail won't accept the account's normal password from an app. You need an **App Password**.
+
+1. **Create the App Password**
+   1. Sign in to the Gmail account the site will send from. A separate account just for this project is best.
+   2. Open https://myaccount.google.com/security and turn on **2-Step Verification**. App Passwords only appear when it's on.
+   3. Open https://myaccount.google.com/apppasswords (or search "App passwords" in your Google Account).
+   4. Enter a name such as `KU ID system` and click **Create**.
+   5. Copy the 16-letter password Google shows (e.g. `abcd efgh ijkl mnop`). It's shown only once.
+2. **Put it in `.env`** (in the project folder, and on the live server if there is one):
+   ```
+   MAIL_SERVER=smtp.gmail.com
+   MAIL_PORT=587
+   MAIL_USERNAME=youraccount@gmail.com
+   MAIL_PASSWORD=abcdefghijklmnop
+   MAIL_FROM=KU ID Replacement <youraccount@gmail.com>
+   ```
+   Type the App Password **without spaces**. `MAIL_USERNAME` must be the same Gmail account that created it.
+   - **On PythonAnywhere:** open the **Files** tab, edit `ku-id-replacement/.env`, click **Save**, then on the **Web** tab click **Reload**.
+3. **Test it**
+   - On your computer: `venv\Scripts\flask --app app send-test-email` sends one test email.
+   - On the live site: use **Forgot password?** with a registered reg no. The email goes to that student's university address, so test with one whose inbox you can open.
+
+**If it doesn't work**
+- **"Bad credentials"** (on the email list of an application, or in the server error log): the App Password was mistyped or has spaces, or `MAIL_USERNAME` is a different account.
+- **No App Passwords page:** 2-Step Verification is off. Some school or work Google accounts don't allow App Passwords at all.
+- **Emails land in spam:** mark one as "Not spam"; Gmail learns quickly.
+
+**Keep it secret.** The App Password lets anyone send email as that account. It goes only in `.env`, which is never pushed to GitHub. Don't paste it into chats or documents. If it leaks, delete it on the App Passwords page and create a new one.
 
 **Creating a staff login:** log in as an admin and use the **Staff** page. Or double-click **create_admin.bat** and enter a role (admin, registry or finance), username, full name and password (8+ characters), or run `venv\Scripts\flask --app app create-admin --role finance`.
 
